@@ -10,67 +10,24 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}" />
 </head>
 <body>
-  <div class="bg-shape bg-shape-a"></div>
-  <div class="bg-shape bg-shape-b"></div>
-
   <header class="topbar">
     <div>
       <p class="eyebrow">TCF Internal Tooling</p>
-      <h1>Automation Idea Board (View Only)</h1>
-      <p class="subtitle">Thanks for submitting. You can track ideas here.</p>
+      <h1>Automation Idea Board</h1>
+      <p class="subtitle">Track automation ideas across the pipeline.</p>
     </div>
     <div>
-      <a class="admin-link" href="{{ url_for('intake_page') }}">Submit another idea</a>
+      <a class="admin-link" href="{{ url_for('intake_page') }}">Submit an idea</a>
       <a class="admin-link" href="{{ url_for('login') }}">Admin Login</a>
     </div>
   </header>
-
   <main class="dashboard-layout">
     <section class="panel board-panel">
-      <div class="board-head">
-        <h2>Idea Board</h2>
-        <div class="filters">
-          <input id="search-filter" type="search" placeholder="Search title, summary, details" />
-          <select id="category-filter">
-            <option value="all">All categories</option>
-          </select>
-          <select id="effort-filter">
-            <option value="all">All effort</option>
-            <option value="low">Low</option>
-            <option value="medium">Medium</option>
-            <option value="high">High</option>
-            <option value="unknown">Unknown</option>
-          </select>
-          <select id="priority-filter">
-            <option value="all">All priority</option>
-            <option value="critical">Critical</option>
-            <option value="high">High</option>
-            <option value="medium">Medium</option>
-            <option value="low">Low</option>
-          </select>
-        </div>
-      </div>
-
-      <div id="board" class="board" data-status-order='{{ status_order | tojson }}'></div>
+      <div id="filter-bar" class="filter-bar"></div>
+      <div id="progress-bar"></div>
+      <div id="board" class="board"></div>
     </section>
   </main>
-
-  <template id="card-template">
-    <article class="idea-card readonly-card">
-      <div class="card-head">
-        <span class="category-pill"></span>
-        <span class="priority-pill"></span>
-      </div>
-      <h3></h3>
-      <p class="summary"></p>
-      <p class="small-meta"></p>
-      <div class="meta-row">
-        <span class="effort-chip"></span>
-      </div>
-      <div class="image-strip"></div>
-    </article>
-  </template>
-
-  <script src="{{ url_for('static', filename='board.js') }}" defer></script>
+  <script type="module" src="{{ url_for('static', filename='board.js') }}"></script>
 </body>
 </html>
