@@ -1,0 +1,836 @@
+/* shared.js — TCF Dashboard shared rendering module (ES Module) */
+
+// ── Status pipeline ──────────────────────────────────────
+export const STATUS_ORDER = [
+  "submitted", "in_discovery", "ideation", "planned",
+  "pending_approval", "started", "in_progress",
+  "in_testing", "completed", "abandoned",
+];
+
+export const STATUS_LABELS = {
+  submitted: "Submitted",
+  in_discovery: "In Discovery",
+  ideation: "Ideation",
+  planned: "Planned",
+  pending_approval: "Pending Approval",
+  started: "Started",
+  in_progress: "In Progress",
+  in_testing: "In Testing",
+  completed: "Completed",
+  abandoned: "Abandoned",
+};
+
+export const STATUS_COLORS = {
+  submitted: "#6a6a68",
+  in_discovery: "#4080ff",
+  ideation: "#9870f0",
+  planned: "#e8a42a",
+  pending_approval: "#f0c040",
+  started: "#f07830",
+  in_progress: "#ff8c42",
+  in_testing: "#40c8c8",
+  completed: "#38c87a",
+  abandoned: "#e05555",
+};
+
+export function normalize(value) {
+  return (value || "").toString().trim().toLowerCase();
+}
+
+export function priorityRank(priority) {
+  const p = normalize(priority);
+  if (p === "critical") return 1;
+  if (p === "high") return 2;
+  if (p === "medium") return 3;
+  return 4;
+}
+
+export function effortRank(effort) {
+  const e = normalize(effort);
+  if (e === "low") return 1;
+  if (e === "medium") return 2;
+  if (e === "high") return 3;
+  return 4;
+}
+
+export function sortIdeas(list) {
+  return [...list].sort((a, b) => {
+    const p = priorityRank(a.priority) - priorityRank(b.priority);
+    if (p !== 0) return p;
+    const e = effortRank(a.effort) - effortRank(b.effort);
+    if (e !== 0) return e;
+    return new Date(b.createdAt) - new Date(a.createdAt);
+  });
+}
+
+export function formatDate(isoString) {
+  if (!isoString) return "";
+  const d = new Date(isoString);
+  if (isNaN(d.getTime())) return "";
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
+export function formatDateTime(isoString) {
+  if (!isoString) return "";
+  const d = new Date(isoString);
+  if (isNaN(d.getTime())) return "";
+  return d.toLocaleDateString("en-US", {
+    month: "short", day: "numeric", year: "numeric",
+    hour: "numeric", minute: "2-digit",
+  });
+}
+
+// ── Filter logic ─────────────────────────────────────────
+export function applyFilters(ideas, filterState) {
+  const text = normalize(filterState.search || "");
+  const statuses = filterState.status || [];
+  const priority = filterState.priority || "all";
+  const effort = filterState.effort || "all";
+  const category = filterState.category || "all";
+  const department = filterState.department || "all";
+  const assignee = filterState.assignee || "all";
+  const tags = filterState.tags || [];
+  const dateFrom = filterState.dateFrom || "";
+  const dateTo = filterState.dateTo || "";
+
+  return ideas.filter((idea) => {
+    if (text) {
+      const haystack = [idea.title, idea.summary, idea.details, idea.impact]
+        .map(normalize).join(" ");
+      if (!haystack.includes(text)) return false;
+    }
+    if (statuses.length > 0 && !statuses.includes(idea.status)) return false;
+    if (priority !== "all" && normalize(idea.priority) !== priority) return false;
+    if (effort !== "all" && normalize(idea.effort) !== effort) return false;
+    if (category !== "all" && normalize(idea.category) !== normalize(category)) return false;
+    if (department !== "all" && normalize(idea.department) !== normalize(department)) return false;
+    if (assignee !== "all") {
+      if (assignee === "unassigned") {
+        if (idea.assigneeEmail) return false;
+      } else if (normalize(idea.assigneeEmail) !== normalize(assignee)) {
+        return false;
+      }
+    }
+    if (tags.length > 0) {
+      const ideaTags = (idea.tags || []).map(normalize);
+      if (!tags.every((t) => ideaTags.includes(normalize(t)))) return false;
+    }
+    if (dateFrom && (idea.createdAt || "").slice(0, 10) < dateFrom) return false;
+    if (dateTo && (idea.createdAt || "").slice(0, 10) > dateTo) return false;
+    return true;
+  });
+}
+
+/* Helper: build a <select> with a default "all" option, using only safe DOM methods */
+function _buildSelectWithDefault(defaultText, options, onChange) {
+  const sel = document.createElement("select");
+  const defOpt = document.createElement("option");
+  defOpt.value = ""; defOpt.textContent = defaultText;
+  sel.appendChild(defOpt);
+  options.forEach((o) => {
+    const opt = document.createElement("option");
+    opt.value = typeof o === "object" ? o.value : o;
+    opt.textContent = typeof o === "object" ? o.label : o;
+    sel.appendChild(opt);
+  });
+  if (onChange) sel.addEventListener("change", onChange);
+  return sel;
+}
+
+export function createFilterBar(container, {
+  ideas, onFilter, savedFilters = [], onSaveFilter = null,
+  onDeleteFilter = null, allTags = [],
+}) {
+  container.textContent = "";
+
+  const categories = [...new Set(ideas.map((i) => i.category).filter(Boolean))].sort();
+  const departments = [...new Set(ideas.map((i) => i.department).filter(Boolean))].sort();
+  const assignees = [...new Set(ideas.map((i) => i.assigneeEmail).filter(Boolean))].sort();
+
+  const state = {
+    search: "", status: [], priority: "all", effort: "all",
+    category: "all", department: "all", assignee: "all",
+    tags: [], dateFrom: "", dateTo: "", groupBy: "status",
+  };
+
+  function emit() { updateClearBtn(); onFilter(state); }
+
+  // ── Row 1 ──
+  const row1 = document.createElement("div");
+  row1.className = "filter-row filter-row-1";
+
+  const searchInput = document.createElement("input");
+  searchInput.type = "search";
+  searchInput.placeholder = "Search title, summary, details, impact...";
+  searchInput.className = "filter-search";
+  searchInput.addEventListener("input", () => { state.search = searchInput.value; emit(); });
+
+  const groupBySelect = document.createElement("select");
+  groupBySelect.className = "filter-group-by";
+  [["status", "Group by: Status"], ["priority", "Group by: Priority"],
+   ["category", "Group by: Category"], ["assignee", "Group by: Assignee"]].forEach(([v, l]) => {
+    const o = document.createElement("option");
+    o.value = v; o.textContent = l;
+    groupBySelect.appendChild(o);
+  });
+  groupBySelect.addEventListener("change", () => { state.groupBy = groupBySelect.value; emit(); });
+
+  row1.appendChild(searchInput);
+  row1.appendChild(groupBySelect);
+
+  if (onSaveFilter) {
+    const presetSel = document.createElement("select");
+    presetSel.className = "filter-preset";
+    // Build preset options via DOM (no innerHTML)
+    const presetDefault = document.createElement("option");
+    presetDefault.value = ""; presetDefault.textContent = "Load preset...";
+    presetSel.appendChild(presetDefault);
+    const presetSave = document.createElement("option");
+    presetSave.value = "__save__"; presetSave.textContent = "Save current filters";
+    presetSel.appendChild(presetSave);
+    savedFilters.forEach((f) => {
+      const o = document.createElement("option");
+      o.value = String(f.id); o.textContent = f.name;
+      o.dataset.config = JSON.stringify(f.filterConfig);
+      presetSel.appendChild(o);
+    });
+    presetSel.addEventListener("change", () => {
+      if (presetSel.value === "__save__") {
+        const name = prompt("Filter preset name:");
+        if (name) onSaveFilter(name, { ...state });
+        presetSel.value = "";
+        return;
+      }
+      if (!presetSel.value) return;
+      const opt = presetSel.selectedOptions[0];
+      if (opt && opt.dataset.config) {
+        Object.assign(state, JSON.parse(opt.dataset.config));
+        syncForm();
+        emit();
+      }
+      presetSel.value = "";
+    });
+    row1.appendChild(presetSel);
+  }
+  container.appendChild(row1);
+
+  // ── Row 2 ──
+  const row2 = document.createElement("div");
+  row2.className = "filter-row filter-row-2";
+
+  // Status multi-select
+  const statusWrap = document.createElement("div");
+  statusWrap.className = "filter-multiselect";
+  const statusBtn = document.createElement("button");
+  statusBtn.type = "button";
+  statusBtn.className = "filter-multiselect-btn";
+  statusBtn.textContent = "All statuses";
+  const statusDrop = document.createElement("div");
+  statusDrop.className = "filter-multiselect-dropdown hidden";
+
+  STATUS_ORDER.forEach((s) => {
+    const lbl = document.createElement("label");
+    lbl.className = "filter-multiselect-option";
+    const cb = document.createElement("input");
+    cb.type = "checkbox"; cb.value = s;
+    cb.addEventListener("change", () => {
+      state.status = [...statusDrop.querySelectorAll("input:checked")].map((c) => c.value);
+      statusBtn.textContent = state.status.length
+        ? state.status.length + " status" + (state.status.length > 1 ? "es" : "")
+        : "All statuses";
+      emit();
+    });
+    lbl.appendChild(cb);
+    lbl.appendChild(document.createTextNode(" " + STATUS_LABELS[s]));
+    statusDrop.appendChild(lbl);
+  });
+  statusBtn.addEventListener("click", (e) => { e.stopPropagation(); statusDrop.classList.toggle("hidden"); });
+  document.addEventListener("click", () => statusDrop.classList.add("hidden"));
+  statusDrop.addEventListener("click", (e) => e.stopPropagation());
+  statusWrap.appendChild(statusBtn);
+  statusWrap.appendChild(statusDrop);
+  row2.appendChild(statusWrap);
+
+  function addDropdown(parent, placeholder, options, key) {
+    const sel = document.createElement("select");
+    const defOpt = document.createElement("option");
+    defOpt.value = "all"; defOpt.textContent = placeholder;
+    sel.appendChild(defOpt);
+    options.forEach((o) => {
+      const opt = document.createElement("option");
+      opt.value = normalize(o); opt.textContent = o;
+      sel.appendChild(opt);
+    });
+    sel.addEventListener("change", () => { state[key] = sel.value; emit(); });
+    parent.appendChild(sel);
+    return sel;
+  }
+
+  const priSel = addDropdown(row2, "All priority", ["Critical", "High", "Medium", "Low"], "priority");
+  const effSel = addDropdown(row2, "All effort", ["Low", "Medium", "High", "Unknown"], "effort");
+  const catSel = addDropdown(row2, "All categories", categories, "category");
+  const deptSel = addDropdown(row2, "All departments", departments, "department");
+
+  const assignSel = document.createElement("select");
+  const assignDefOpt = document.createElement("option");
+  assignDefOpt.value = "all"; assignDefOpt.textContent = "All assignees";
+  assignSel.appendChild(assignDefOpt);
+  const assignUnOpt = document.createElement("option");
+  assignUnOpt.value = "unassigned"; assignUnOpt.textContent = "Unassigned";
+  assignSel.appendChild(assignUnOpt);
+  assignees.forEach((a) => {
+    const o = document.createElement("option");
+    o.value = normalize(a); o.textContent = a;
+    assignSel.appendChild(o);
+  });
+  assignSel.addEventListener("change", () => { state.assignee = assignSel.value; emit(); });
+  row2.appendChild(assignSel);
+
+  const dateFrom = document.createElement("input");
+  dateFrom.type = "date"; dateFrom.className = "filter-date"; dateFrom.title = "Created from";
+  dateFrom.addEventListener("change", () => { state.dateFrom = dateFrom.value; emit(); });
+
+  const dateTo = document.createElement("input");
+  dateTo.type = "date"; dateTo.className = "filter-date"; dateTo.title = "Created to";
+  dateTo.addEventListener("change", () => { state.dateTo = dateTo.value; emit(); });
+
+  row2.appendChild(dateFrom);
+  row2.appendChild(dateTo);
+  container.appendChild(row2);
+
+  // ── Row 3: Tags + Clear ──
+  const row3 = document.createElement("div");
+  row3.className = "filter-row filter-row-3";
+
+  const tagBox = document.createElement("div");
+  tagBox.className = "filter-tags";
+
+  const tagInput = document.createElement("input");
+  tagInput.type = "text"; tagInput.placeholder = "+ add tag filter...";
+  tagInput.className = "filter-tag-input";
+  tagInput.setAttribute("list", "filter-tag-suggestions");
+
+  const datalist = document.createElement("datalist");
+  datalist.id = "filter-tag-suggestions";
+  allTags.forEach((t) => { const o = document.createElement("option"); o.value = t; datalist.appendChild(o); });
+
+  tagInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      const t = tagInput.value.trim().toLowerCase();
+      if (t && !state.tags.includes(t)) { state.tags.push(t); renderTags(); emit(); }
+      tagInput.value = "";
+    }
+  });
+
+  function renderTags() {
+    tagBox.querySelectorAll(".filter-tag-pill").forEach((el) => el.remove());
+    state.tags.forEach((tag) => {
+      const pill = document.createElement("span");
+      pill.className = "filter-tag-pill";
+      pill.textContent = tag;
+      const x = document.createElement("button");
+      x.type = "button"; x.textContent = "\u00d7"; x.className = "filter-tag-remove";
+      x.addEventListener("click", () => { state.tags = state.tags.filter((t) => t !== tag); renderTags(); emit(); });
+      pill.appendChild(x);
+      tagBox.insertBefore(pill, tagInput);
+    });
+  }
+
+  tagBox.appendChild(tagInput);
+  tagBox.appendChild(datalist);
+  row3.appendChild(tagBox);
+
+  const clearBtn = document.createElement("button");
+  clearBtn.type = "button"; clearBtn.className = "filter-clear-btn hidden";
+  clearBtn.textContent = "Clear all";
+  clearBtn.addEventListener("click", () => {
+    Object.assign(state, {
+      search: "", status: [], priority: "all", effort: "all",
+      category: "all", department: "all", assignee: "all",
+      tags: [], dateFrom: "", dateTo: "",
+    });
+    syncForm(); emit();
+  });
+  row3.appendChild(clearBtn);
+  container.appendChild(row3);
+
+  function updateClearBtn() {
+    const def = !state.search && !state.status.length && state.priority === "all" &&
+      state.effort === "all" && state.category === "all" && state.department === "all" &&
+      state.assignee === "all" && !state.tags.length && !state.dateFrom && !state.dateTo;
+    clearBtn.classList.toggle("hidden", def);
+  }
+
+  function syncForm() {
+    searchInput.value = state.search;
+    groupBySelect.value = state.groupBy;
+    statusDrop.querySelectorAll("input").forEach((cb) => { cb.checked = state.status.includes(cb.value); });
+    statusBtn.textContent = state.status.length
+      ? state.status.length + " status" + (state.status.length > 1 ? "es" : "")
+      : "All statuses";
+    priSel.value = state.priority;
+    effSel.value = state.effort;
+    catSel.value = state.category;
+    deptSel.value = state.department;
+    assignSel.value = state.assignee;
+    dateFrom.value = state.dateFrom;
+    dateTo.value = state.dateTo;
+    renderTags();
+    updateClearBtn();
+  }
+
+  return state;
+}
+
+// ── Progress bar ─────────────────────────────────────────
+export function renderProgressBar(container, ideas) {
+  container.textContent = "";
+  const counts = {};
+  STATUS_ORDER.forEach((s) => { counts[s] = 0; });
+  ideas.forEach((idea) => { if (counts[idea.status] !== undefined) counts[idea.status]++; });
+  const total = ideas.length;
+
+  const bar = document.createElement("div");
+  bar.className = "progress-bar-panel";
+
+  const header = document.createElement("div");
+  header.className = "progress-bar-header";
+  const label = document.createElement("span");
+  label.className = "progress-bar-label";
+  label.textContent = "Pipeline Overview";
+  const totalEl = document.createElement("span");
+  totalEl.className = "progress-bar-total";
+  totalEl.textContent = total + " idea" + (total !== 1 ? "s" : "");
+  header.appendChild(label);
+  header.appendChild(totalEl);
+
+  const track = document.createElement("div");
+  track.className = "progress-bar-track";
+  STATUS_ORDER.forEach((s) => {
+    if (counts[s] === 0) return;
+    const seg = document.createElement("div");
+    seg.className = "progress-bar-segment";
+    seg.style.flex = String(counts[s]);
+    seg.style.backgroundColor = STATUS_COLORS[s];
+    seg.title = STATUS_LABELS[s] + ": " + counts[s];
+    track.appendChild(seg);
+  });
+
+  const legend = document.createElement("div");
+  legend.className = "progress-bar-legend";
+  STATUS_ORDER.forEach((s) => {
+    if (counts[s] === 0) return;
+    const item = document.createElement("span");
+    item.className = "progress-bar-legend-item";
+    const dot = document.createElement("span");
+    dot.className = "progress-bar-dot";
+    dot.style.backgroundColor = STATUS_COLORS[s];
+    item.appendChild(dot);
+    item.appendChild(document.createTextNode(STATUS_LABELS[s] + " " + counts[s]));
+    legend.appendChild(item);
+  });
+
+  bar.appendChild(header);
+  bar.appendChild(track);
+  bar.appendChild(legend);
+  container.appendChild(bar);
+}
+
+// ── Card rendering ───────────────────────────────────────
+export function createCollapsedCard(idea, { editable = false, onClick }) {
+  const card = document.createElement("article");
+  card.className = "idea-card idea-card-collapsed";
+  if (editable) { card.draggable = true; card.dataset.id = String(idea.id); }
+  else { card.classList.add("readonly-card"); }
+
+  const row1 = document.createElement("div");
+  row1.className = "card-head";
+  const title = document.createElement("h3");
+  title.textContent = idea.title || "Untitled idea";
+  const pri = document.createElement("span");
+  pri.className = "priority-pill";
+  pri.textContent = idea.priority || "Medium";
+  pri.dataset.priority = normalize(idea.priority || "medium");
+  row1.appendChild(title);
+  row1.appendChild(pri);
+
+  const summary = document.createElement("p");
+  summary.className = "summary summary-clamp";
+  summary.textContent = idea.summary || "No summary provided.";
+
+  const row3 = document.createElement("div");
+  row3.className = "card-meta-row";
+  const cat = document.createElement("span");
+  cat.className = "category-pill";
+  cat.textContent = idea.category || "Uncategorized";
+  row3.appendChild(cat);
+  const eff = document.createElement("span");
+  eff.className = "effort-chip";
+  eff.textContent = (idea.effort || "Unknown") + " effort";
+  row3.appendChild(eff);
+  if (idea.targetDate) {
+    const hint = document.createElement("span");
+    hint.className = "card-date-hint";
+    hint.textContent = formatDate(idea.targetDate);
+    row3.appendChild(hint);
+  }
+
+  card.appendChild(row1);
+  card.appendChild(summary);
+  card.appendChild(row3);
+
+  card.addEventListener("click", (e) => {
+    if (e.target.closest("button, input, select, textarea, a")) return;
+    if (onClick) onClick(idea);
+  });
+
+  return card;
+}
+
+export function renderBoard(container, ideas, {
+  groupBy = "status", editable = false, onCardClick, onStatusChange = null,
+}) {
+  container.textContent = "";
+  const sorted = sortIdeas(ideas);
+
+  let groups, groupLabels, groupColors;
+
+  if (groupBy === "priority") {
+    groups = ["critical", "high", "medium", "low"];
+    groupLabels = { critical: "Critical", high: "High", medium: "Medium", low: "Low" };
+    groupColors = { critical: "#e05555", high: "#f07830", medium: "#38c87a", low: "#6a6a68" };
+  } else if (groupBy === "category") {
+    const cats = [...new Set(sorted.map((i) => i.category || "Uncategorized"))].sort();
+    groups = cats;
+    groupLabels = Object.fromEntries(cats.map((c) => [c, c]));
+    groupColors = {};
+  } else if (groupBy === "assignee") {
+    const emails = [...new Set(sorted.map((i) => i.assigneeEmail || "__unassigned__"))].sort();
+    groups = emails;
+    groupLabels = Object.fromEntries(emails.map((e) => [e, e === "__unassigned__" ? "Unassigned" : e]));
+    groupColors = {};
+  } else {
+    groups = STATUS_ORDER;
+    groupLabels = STATUS_LABELS;
+    groupColors = STATUS_COLORS;
+  }
+
+  groups.forEach((gk) => {
+    const col = document.createElement("section");
+    col.className = "column";
+    col.dataset.group = gk;
+    if (groupColors[gk]) col.style.borderTopColor = groupColors[gk];
+
+    const heading = document.createElement("h3");
+    const count = document.createElement("span");
+    count.className = "count";
+    const list = document.createElement("div");
+    list.className = "card-list";
+
+    let items;
+    if (groupBy === "priority") items = sorted.filter((i) => normalize(i.priority) === gk);
+    else if (groupBy === "category") items = sorted.filter((i) => (i.category || "Uncategorized") === gk);
+    else if (groupBy === "assignee") items = sorted.filter((i) => gk === "__unassigned__" ? !i.assigneeEmail : i.assigneeEmail === gk);
+    else items = sorted.filter((i) => i.status === gk);
+
+    count.textContent = String(items.length);
+    heading.textContent = groupLabels[gk] || gk;
+    heading.appendChild(count);
+
+    items.forEach((idea) => {
+      const card = createCollapsedCard(idea, { editable, onClick: onCardClick });
+      if (editable) {
+        card.addEventListener("dragstart", () => { container._draggingId = idea.id; card.classList.add("dragging"); });
+        card.addEventListener("dragend", () => { container._draggingId = null; card.classList.remove("dragging"); });
+      }
+      list.appendChild(card);
+    });
+
+    if (editable && groupBy === "status" && onStatusChange) {
+      col.addEventListener("dragover", (e) => { e.preventDefault(); col.classList.add("drag-target"); });
+      col.addEventListener("dragleave", () => col.classList.remove("drag-target"));
+      col.addEventListener("drop", (e) => {
+        e.preventDefault(); col.classList.remove("drag-target");
+        if (container._draggingId) onStatusChange(container._draggingId, gk);
+      });
+    }
+
+    col.appendChild(heading);
+    col.appendChild(list);
+    container.appendChild(col);
+  });
+}
+
+// ── Lightbox ─────────────────────────────────────────────
+export function closeLightbox() {
+  const el = document.querySelector(".lightbox-backdrop");
+  if (el) {
+    if (el._onKeydown) document.removeEventListener("keydown", el._onKeydown);
+    el.remove();
+  }
+  document.body.classList.remove("lightbox-open");
+}
+
+export function openLightbox(idea, {
+  editable = false, onSave = null, milestones = [], allTags = [],
+}) {
+  closeLightbox();
+
+  const backdrop = document.createElement("div");
+  backdrop.className = "lightbox-backdrop";
+  backdrop.addEventListener("click", (e) => { if (e.target === backdrop) closeLightbox(); });
+
+  const panel = document.createElement("div");
+  panel.className = "lightbox-panel";
+
+  // Close button
+  const closeBtn = document.createElement("button");
+  closeBtn.type = "button"; closeBtn.className = "lightbox-close"; closeBtn.textContent = "\u00d7";
+  closeBtn.addEventListener("click", closeLightbox);
+  panel.appendChild(closeBtn);
+
+  // Header
+  const header = document.createElement("div");
+  header.className = "lightbox-header";
+  const titleEl = document.createElement("h2");
+  titleEl.textContent = idea.title || "Untitled idea";
+  header.appendChild(titleEl);
+  const pills = document.createElement("div");
+  pills.className = "lightbox-pills";
+  const priPill = document.createElement("span");
+  priPill.className = "priority-pill";
+  priPill.textContent = idea.priority || "Medium";
+  priPill.dataset.priority = normalize(idea.priority || "medium");
+  const statusPill = document.createElement("span");
+  statusPill.className = "status-pill";
+  statusPill.textContent = STATUS_LABELS[idea.status] || idea.status;
+  statusPill.style.borderColor = STATUS_COLORS[idea.status] || "#6a6a68";
+  statusPill.style.color = STATUS_COLORS[idea.status] || "#6a6a68";
+  pills.appendChild(priPill);
+  pills.appendChild(statusPill);
+  header.appendChild(pills);
+  panel.appendChild(header);
+
+  // Meta
+  const meta = document.createElement("div");
+  meta.className = "lightbox-meta";
+  [["Submitter", [idea.submitterName, idea.submitterEmail].filter(Boolean).join(" | ")],
+   ["Department", idea.department],
+   ["Assignee", idea.assigneeEmail || "Unassigned"]].forEach(([label, value]) => {
+    if (!value) return;
+    const row = document.createElement("div");
+    row.className = "lightbox-meta-row";
+    const lbl = document.createElement("span");
+    lbl.className = "lightbox-meta-label"; lbl.textContent = label;
+    const val = document.createElement("span");
+    val.className = "lightbox-meta-value"; val.textContent = value;
+    row.appendChild(lbl); row.appendChild(val);
+    meta.appendChild(row);
+  });
+  panel.appendChild(meta);
+
+  // Text sections
+  [["Summary", idea.summary], ["Details", idea.details], ["Impact", idea.impact]].forEach(([label, text]) => {
+    if (!text) return;
+    const sec = document.createElement("div");
+    sec.className = "lightbox-section";
+    const h = document.createElement("h4"); h.textContent = label;
+    const p = document.createElement("p"); p.textContent = text;
+    sec.appendChild(h); sec.appendChild(p);
+    panel.appendChild(sec);
+  });
+
+  // Schedule
+  if (idea.startDate || idea.targetDate) {
+    const sec = document.createElement("div");
+    sec.className = "lightbox-section";
+    const h = document.createElement("h4"); h.textContent = "Schedule";
+    sec.appendChild(h);
+    const row = document.createElement("div");
+    row.className = "lightbox-schedule";
+    if (idea.startDate) {
+      const lbl = document.createElement("span"); lbl.className = "lightbox-meta-label"; lbl.textContent = "Start";
+      const val = document.createElement("span"); val.className = "lightbox-meta-value"; val.textContent = formatDate(idea.startDate);
+      row.appendChild(lbl); row.appendChild(val);
+    }
+    if (idea.targetDate) {
+      const lbl = document.createElement("span"); lbl.className = "lightbox-meta-label"; lbl.textContent = "Target";
+      const val = document.createElement("span"); val.className = "lightbox-meta-value"; val.textContent = formatDate(idea.targetDate);
+      row.appendChild(lbl); row.appendChild(val);
+    }
+    sec.appendChild(row);
+
+    if (idea.startDate && idea.targetDate) {
+      const start = new Date(idea.startDate).getTime();
+      const end = new Date(idea.targetDate).getTime();
+      const now = Date.now();
+      const total = end - start;
+      const pct = total > 0 ? Math.max(0, Math.min(100, Math.round(((now - start) / total) * 100))) : 0;
+      const wrap = document.createElement("div");
+      wrap.className = "lightbox-schedule-bar-wrap";
+      const barOuter = document.createElement("div");
+      barOuter.className = "lightbox-schedule-bar";
+      const barFill = document.createElement("div");
+      barFill.className = "lightbox-schedule-bar-fill";
+      barFill.style.width = pct + "%";
+      barOuter.appendChild(barFill);
+      const pctLabel = document.createElement("span");
+      pctLabel.className = "lightbox-schedule-pct";
+      pctLabel.textContent = pct + "% elapsed";
+      wrap.appendChild(barOuter);
+      wrap.appendChild(pctLabel);
+      sec.appendChild(wrap);
+    }
+    panel.appendChild(sec);
+  }
+
+  // Milestones
+  if (milestones.length > 0) {
+    const sec = document.createElement("div");
+    sec.className = "lightbox-section";
+    const h = document.createElement("h4"); h.textContent = "Timeline";
+    sec.appendChild(h);
+    const tl = document.createElement("div");
+    tl.className = "milestone-timeline";
+    milestones.forEach((m) => {
+      const entry = document.createElement("div");
+      entry.className = "milestone-entry";
+      const dot = document.createElement("span");
+      dot.className = "milestone-dot";
+      dot.style.backgroundColor = STATUS_COLORS[m.status] || "#6a6a68";
+      const txt = document.createElement("span");
+      txt.className = "milestone-text";
+      txt.textContent = STATUS_LABELS[m.status] || m.status;
+      const dt = document.createElement("span");
+      dt.className = "milestone-date";
+      dt.textContent = formatDateTime(m.reachedAt);
+      const actor = document.createElement("span");
+      actor.className = "milestone-actor";
+      actor.textContent = m.setByEmail || "";
+      entry.appendChild(dot); entry.appendChild(txt); entry.appendChild(dt); entry.appendChild(actor);
+      tl.appendChild(entry);
+    });
+    sec.appendChild(tl);
+    panel.appendChild(sec);
+  }
+
+  // Tags
+  const tagSec = document.createElement("div");
+  tagSec.className = "lightbox-section";
+  const tagH = document.createElement("h4"); tagH.textContent = "Tags";
+  tagSec.appendChild(tagH);
+  const tagList = document.createElement("div");
+  tagList.className = "lightbox-tags";
+  if (!editable) {
+    (idea.tags || []).forEach((tag) => {
+      const pill = document.createElement("span"); pill.className = "tag-pill"; pill.textContent = tag;
+      tagList.appendChild(pill);
+    });
+    if (!(idea.tags || []).length) {
+      const empty = document.createElement("span"); empty.className = "lightbox-meta-value"; empty.textContent = "No tags";
+      tagList.appendChild(empty);
+    }
+  }
+  tagSec.appendChild(tagList);
+  panel.appendChild(tagSec);
+
+  // Images
+  if ((idea.images || []).length) {
+    const sec = document.createElement("div");
+    sec.className = "lightbox-section";
+    const h = document.createElement("h4"); h.textContent = "Images";
+    sec.appendChild(h);
+    const strip = document.createElement("div");
+    strip.className = "lightbox-image-strip";
+    idea.images.forEach((url) => {
+      const img = document.createElement("img");
+      img.src = url; img.alt = (idea.title || "idea") + " reference"; img.loading = "lazy";
+      strip.appendChild(img);
+    });
+    sec.appendChild(strip);
+    panel.appendChild(sec);
+  }
+
+  // Edit form (admin only)
+  if (editable && onSave) {
+    const editSec = document.createElement("div");
+    editSec.className = "lightbox-edit-section";
+    const editH = document.createElement("h4"); editH.textContent = "Edit";
+    editSec.appendChild(editH);
+    const form = document.createElement("form");
+    form.className = "lightbox-edit-form";
+
+    function field(labelText, name, type, value, options) {
+      const lbl = document.createElement("label"); lbl.textContent = labelText;
+      if (type === "select") {
+        const sel = document.createElement("select"); sel.name = name;
+        (options || []).forEach((o) => {
+          const opt = document.createElement("option");
+          opt.value = typeof o === "object" ? o.value : o;
+          opt.textContent = typeof o === "object" ? o.label : o;
+          sel.appendChild(opt);
+        });
+        sel.value = value || "";
+        lbl.appendChild(sel);
+      } else if (type === "textarea") {
+        const ta = document.createElement("textarea"); ta.name = name; ta.rows = 3; ta.value = value || "";
+        lbl.appendChild(ta);
+      } else {
+        const inp = document.createElement("input"); inp.type = type; inp.name = name; inp.value = value || "";
+        lbl.appendChild(inp);
+      }
+      form.appendChild(lbl);
+    }
+
+    field("Title", "title", "text", idea.title);
+    field("Status", "status", "select", idea.status, STATUS_ORDER.map((s) => ({ value: s, label: STATUS_LABELS[s] })));
+    field("Priority", "priority", "select", idea.priority, ["Critical", "High", "Medium", "Low"]);
+    field("Effort", "effort", "select", idea.effort, ["Low", "Medium", "High", "Unknown"]);
+    field("Category", "category", "text", idea.category);
+    field("Submitter Name", "submitterName", "text", idea.submitterName);
+    field("Submitter Email", "submitterEmail", "text", idea.submitterEmail);
+    field("Department", "department", "text", idea.department);
+    field("Assignee Email", "assigneeEmail", "text", idea.assigneeEmail);
+    field("Start Date", "startDate", "date", idea.startDate);
+    field("Target Date", "targetDate", "date", idea.targetDate);
+    field("Summary", "summary", "textarea", idea.summary);
+    field("Details", "details", "textarea", idea.details);
+    field("Impact", "impact", "textarea", idea.impact);
+    field("Tags (comma separated)", "tags", "text", (idea.tags || []).join(", "));
+
+    const saveBtn = document.createElement("button");
+    saveBtn.type = "submit"; saveBtn.className = "mini-button"; saveBtn.textContent = "Save Changes";
+    form.appendChild(saveBtn);
+    const saveStatus = document.createElement("p"); saveStatus.className = "form-status";
+    form.appendChild(saveStatus);
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      saveStatus.textContent = "Saving...";
+      const tags = form.elements.tags.value.split(",").map((t) => t.trim().toLowerCase()).filter(Boolean);
+      const payload = {
+        title: form.elements.title.value, status: form.elements.status.value,
+        priority: form.elements.priority.value, effort: form.elements.effort.value,
+        category: form.elements.category.value, submitterName: form.elements.submitterName.value,
+        submitterEmail: form.elements.submitterEmail.value, department: form.elements.department.value,
+        assigneeEmail: form.elements.assigneeEmail.value, startDate: form.elements.startDate.value,
+        targetDate: form.elements.targetDate.value, summary: form.elements.summary.value,
+        details: form.elements.details.value, impact: form.elements.impact.value, tags,
+      };
+      const ok = await onSave(idea.id, payload);
+      if (ok) { saveStatus.textContent = "Saved."; setTimeout(closeLightbox, 400); }
+      else { saveStatus.textContent = "Save failed."; }
+    });
+
+    editSec.appendChild(form);
+    panel.appendChild(editSec);
+  }
+
+  backdrop.appendChild(panel);
+  document.body.appendChild(backdrop);
+  function onKey(e) { if (e.key === "Escape") closeLightbox(); }
+  document.addEventListener("keydown", onKey);
+  backdrop._onKeydown = onKey;
+  document.body.classList.add("lightbox-open");
+}
