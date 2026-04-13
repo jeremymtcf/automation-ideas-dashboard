@@ -328,6 +328,11 @@ def user_to_dict(row):
 
 
 def idea_to_dict(row, images):
+    try:
+        tags = json.loads(row["tags"] or "[]")
+    except (TypeError, json.JSONDecodeError):
+        tags = []
+
     return {
         "id": row["id"],
         "title": row["title"],
@@ -341,6 +346,10 @@ def idea_to_dict(row, images):
         "summary": row["summary"],
         "details": row["details"],
         "impact": row["impact"],
+        "assigneeEmail": row["assignee_email"],
+        "startDate": row["start_date"],
+        "targetDate": row["target_date"],
+        "tags": tags,
         "createdAt": row["created_at"],
         "updatedAt": row["updated_at"],
         "images": [f"/uploads/{img['file_name']}" for img in images],
@@ -617,12 +626,23 @@ def update_idea(idea_id):
         "summary": "summary",
         "details": "details",
         "impact": "impact",
+        "assigneeEmail": "assignee_email",
+        "startDate": "start_date",
+        "targetDate": "target_date",
     }
 
     updates = {}
     for api_key, column in editable_map.items():
         if api_key in payload and isinstance(payload[api_key], str):
             updates[column] = payload[api_key].strip()
+
+    # Handle tags separately (array, not string)
+    if "tags" in payload and isinstance(payload["tags"], list):
+        cleaned_tags = [
+            t.strip().lower() for t in payload["tags"]
+            if isinstance(t, str) and t.strip()
+        ]
+        updates["tags"] = json.dumps(sorted(set(cleaned_tags)))
 
     if not updates:
         return jsonify({"error": "No valid update fields provided"}), 400
@@ -642,6 +662,17 @@ def update_idea(idea_id):
     if "status" in updates and updates["status"] not in STATUS_ORDER:
         return jsonify({"error": "invalid status"}), 400
 
+    # Detect status change for milestone logging
+    new_status = updates.get("status")
+    old_status = None
+    if new_status:
+        with get_conn() as conn:
+            old_row = conn.execute(
+                "SELECT status FROM ideas WHERE id = ?", (idea_id,)
+            ).fetchone()
+            if old_row:
+                old_status = old_row["status"]
+
     updates["updated_at"] = now_iso()
     set_clause = ", ".join(f"{column} = ?" for column in updates.keys())
     values = list(updates.values()) + [idea_id]
@@ -650,6 +681,16 @@ def update_idea(idea_id):
         cursor = conn.execute(f"UPDATE ideas SET {set_clause} WHERE id = ?", values)
         if cursor.rowcount == 0:
             return jsonify({"error": "Idea not found"}), 404
+
+        # Log milestone if status changed
+        if new_status and old_status and new_status != old_status:
+            conn.execute(
+                """
+                INSERT INTO idea_milestones (idea_id, status, reached_at, set_by_email)
+                VALUES (?, ?, ?, ?)
+                """,
+                (idea_id, new_status, now_iso(), session.get("user_email")),
+            )
 
         idea_row = conn.execute("SELECT * FROM ideas WHERE id = ?", (idea_id,)).fetchone()
         image_rows = conn.execute(
