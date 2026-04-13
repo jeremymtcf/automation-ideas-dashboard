@@ -196,7 +196,9 @@ h3 { margin: 0; font-size: 13px; }
   border-top: 3px solid var(--muted-2);
   border-radius: var(--radius);
   min-height: 400px;
+  min-width: 0;
   padding: 12px;
+  overflow: hidden;
   transition: border-color 0.2s ease;
 }
 
@@ -233,6 +235,7 @@ h3 { margin: 0; font-size: 13px; }
 
 .card-list {
   min-height: 240px;
+  min-width: 0;
   display: grid;
   align-content: start;
   gap: 8px;
@@ -249,6 +252,7 @@ h3 { margin: 0; font-size: 13px; }
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   padding: 12px;
+  min-width: 0;
   cursor: grab;
   transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
   /* Background color applied via JS inline style */
@@ -275,9 +279,10 @@ h3 { margin: 0; font-size: 13px; }
 .card-head {
   display: flex;
   justify-content: space-between;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
   margin-bottom: 8px;
+  min-width: 0;
 }
 
 /* ── Pill & chip taxonomy ───────────────────────── */
@@ -330,6 +335,9 @@ h3 { margin: 0; font-size: 13px; }
   letter-spacing: -0.01em;
   margin: 0 0 5px;
   color: var(--text);
+  min-width: 0;
+  overflow-wrap: break-word;
+  word-break: break-word;
 }
 
 .summary {
@@ -919,3 +927,74 @@ body.lightbox-open { overflow: hidden; }
 
 /* ── Progress bar legend sizing fix ── */
 .progress-bar-legend-item { font-size: 10px; }
+
+/* ═══════════════════════════════════════════════════════════
+   FONT SCALING — All fonts +10%, Mono fonts +25%
+   ═══════════════════════════════════════════════════════════ */
+
+/* ── Base body font: 15px → 17px ── */
+body { font-size: 17px; }
+
+/* ── Headings (Syne — ×1.1) ── */
+h1 { font-size: clamp(26px, 3.3vw, 42px); }
+h2 { font-size: 23px; }
+h3 { font-size: 14px; }
+.idea-card h3 { font-size: 15px; }
+.lightbox-header h2 { font-size: 24px; }
+.login-panel h1 { font-size: 31px; }
+
+/* ── Body text (Epilogue — ×1.1) ── */
+.summary { font-size: 14px; }
+.summary-clamp { font-size: 13px; }
+.subtitle { font-size: 15px; }
+input, select, textarea { font-size: 17px; }
+.lightbox-section p { font-size: 15px; }
+.lightbox-meta-value { font-size: 14px; }
+.milestone-text { font-size: 14px; }
+.board-empty-state p { font-size: 17px; }
+.filter-search { font-size: 14px; }
+.filter-group-by, .filter-preset { font-size: 14px; }
+.filter-row-2 select, .filter-row-2 input[type="date"] { font-size: 14px; }
+.filter-multiselect-btn { font-size: 14px; }
+.filter-multiselect-option { font-size: 14px; }
+
+/* ── Mono text (JetBrains Mono — ×1.25) ── */
+.eyebrow { font-size: 14px; }
+.column h3 { font-size: 14px; }
+.count { font-size: 14px; }
+.category-pill, .priority-pill, .effort-chip { font-size: 13px; }
+.small-meta { font-size: 13px; }
+.card-date-hint { font-size: 13px; }
+.tag-pill { font-size: 13px; }
+.filter-tag-pill { font-size: 13px; }
+.filter-tag-input { font-size: 15px; }
+.filter-tag-remove { font-size: 15px; }
+.filter-clear-btn { font-size: 14px; }
+.status-pill { font-size: 13px; }
+.lightbox-meta-label { font-size: 13px; }
+.lightbox-section h4 { font-size: 13px; }
+.lightbox-schedule-pct { font-size: 13px; }
+.milestone-date { font-size: 13px; }
+.milestone-actor { font-size: 13px; }
+.progress-bar-label { font-size: 14px; }
+.progress-bar-total { font-size: 14px; }
+.progress-bar-legend-item { font-size: 11px; }
+.log-row { font-size: 14px; }
+.form-status { font-size: 14px; }
+.error-text { font-size: 15px; }
+.admin-link, .logout-link { font-size: 14px; }
+.mini-title { font-size: 13px; }
+.user-head strong { font-size: 15px; }
+.filter-toggle-btn { font-size: 14px; }
+.filter-badge { font-size: 13px; }
+.filter-date-label { font-size: 13px; }
+.board-empty-hint { font-size: 15px; }
+.lightbox-loading { font-size: 15px; }
+button { font-size: 15px; }
+.mini-button { font-size: 14px; }
+label { font-size: 14px; }
+
+/* ── Responsive font overrides ── */
+@media (max-width: 640px) {
+  .lightbox-header h2 { font-size: 20px; }
+}
