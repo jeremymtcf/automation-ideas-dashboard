@@ -20,14 +20,19 @@ function refresh(fs) {
   currentFilter = fs;
   const filtered = applyFilters(ideas, fs);
   renderProgressBar(progressBarEl, filtered);
-  renderBoard(boardEl, filtered, {
-    groupBy: fs.groupBy || "status", editable: true,
-    onCardClick: async (idea) => {
-      let ms = [];
-      try { const r = await fetch("/api/ideas/" + idea.id + "/milestones"); if (r.ok) ms = (await r.json()).milestones || []; } catch {}
-      openLightbox(idea, { editable: true, onSave: patchIdea, milestones: ms, allTags });
-    },
-    onStatusChange: async (id, status) => { if (await patchIdea(id, { status })) loadAuditLogs(); },
+  boardEl.classList.add("board-updating");
+  requestAnimationFrame(() => {
+    renderBoard(boardEl, filtered, {
+      groupBy: fs.groupBy || "status", editable: true,
+      onCardClick: async (idea) => {
+        openLightbox(idea, { editable: true, onSave: patchIdea, milestones: [], allTags, loading: true });
+        let ms = [];
+        try { const r = await fetch("/api/ideas/" + idea.id + "/milestones"); if (r.ok) ms = (await r.json()).milestones || []; } catch {}
+        openLightbox(idea, { editable: true, onSave: patchIdea, milestones: ms, allTags });
+      },
+      onStatusChange: async (id, status) => { if (await patchIdea(id, { status })) loadAuditLogs(); },
+    });
+    requestAnimationFrame(() => boardEl.classList.remove("board-updating"));
   });
 }
 

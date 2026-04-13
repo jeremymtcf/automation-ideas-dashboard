@@ -214,6 +214,30 @@ export function createFilterBar(container, {
   }
   container.appendChild(row1);
 
+  // ── Filter toggle + collapsible panel ──
+  const filterToggleRow = document.createElement("div");
+  filterToggleRow.className = "filter-row filter-toggle-row";
+
+  const filterToggle = document.createElement("button");
+  filterToggle.type = "button";
+  filterToggle.className = "filter-toggle-btn";
+  filterToggle.textContent = "Filters";
+
+  const filterBadge = document.createElement("span");
+  filterBadge.className = "filter-badge hidden";
+  filterToggle.appendChild(filterBadge);
+
+  filterToggleRow.appendChild(filterToggle);
+  container.appendChild(filterToggleRow);
+
+  const filterPanel = document.createElement("div");
+  filterPanel.className = "filter-panel hidden";
+
+  filterToggle.addEventListener("click", () => {
+    filterPanel.classList.toggle("hidden");
+    filterToggle.classList.toggle("filter-toggle-open");
+  });
+
   // ── Row 2 ──
   const row2 = document.createElement("div");
   row2.className = "filter-row filter-row-2";
@@ -286,17 +310,25 @@ export function createFilterBar(container, {
   assignSel.addEventListener("change", () => { state.assignee = assignSel.value; emit(); });
   row2.appendChild(assignSel);
 
+  const dateFromWrap = document.createElement("label");
+  dateFromWrap.className = "filter-date-label";
+  dateFromWrap.textContent = "From";
   const dateFrom = document.createElement("input");
-  dateFrom.type = "date"; dateFrom.className = "filter-date"; dateFrom.title = "Created from";
+  dateFrom.type = "date"; dateFrom.className = "filter-date";
+  dateFromWrap.appendChild(dateFrom);
   dateFrom.addEventListener("change", () => { state.dateFrom = dateFrom.value; emit(); });
 
+  const dateToWrap = document.createElement("label");
+  dateToWrap.className = "filter-date-label";
+  dateToWrap.textContent = "To";
   const dateTo = document.createElement("input");
-  dateTo.type = "date"; dateTo.className = "filter-date"; dateTo.title = "Created to";
+  dateTo.type = "date"; dateTo.className = "filter-date";
+  dateToWrap.appendChild(dateTo);
   dateTo.addEventListener("change", () => { state.dateTo = dateTo.value; emit(); });
 
-  row2.appendChild(dateFrom);
-  row2.appendChild(dateTo);
-  container.appendChild(row2);
+  row2.appendChild(dateFromWrap);
+  row2.appendChild(dateToWrap);
+  filterPanel.appendChild(row2);
 
   // ── Row 3: Tags + Clear ──
   const row3 = document.createElement("div");
@@ -353,13 +385,26 @@ export function createFilterBar(container, {
     syncForm(); emit();
   });
   row3.appendChild(clearBtn);
-  container.appendChild(row3);
+  filterPanel.appendChild(row3);
+  container.appendChild(filterPanel);
 
   function updateClearBtn() {
-    const def = !state.search && !state.status.length && state.priority === "all" &&
-      state.effort === "all" && state.category === "all" && state.department === "all" &&
-      state.assignee === "all" && !state.tags.length && !state.dateFrom && !state.dateTo;
+    const activeCount = [
+      state.status.length > 0,
+      state.priority !== "all",
+      state.effort !== "all",
+      state.category !== "all",
+      state.department !== "all",
+      state.assignee !== "all",
+      state.tags.length > 0,
+      !!state.dateFrom,
+      !!state.dateTo,
+    ].filter(Boolean).length;
+
+    const def = activeCount === 0;
     clearBtn.classList.toggle("hidden", def);
+    filterBadge.textContent = String(activeCount);
+    filterBadge.classList.toggle("hidden", def);
   }
 
   function syncForm() {
@@ -479,6 +524,7 @@ export function createCollapsedCard(idea, { editable = false, onClick }) {
   card.appendChild(row1);
   card.appendChild(summary);
   card.appendChild(row3);
+  card.title = "Click to view details";
 
   card.addEventListener("click", (e) => {
     if (e.target.closest("button, input, select, textarea, a")) return;
@@ -552,7 +598,12 @@ export function renderBoard(container, ideas, {
       col.addEventListener("dragleave", () => col.classList.remove("drag-target"));
       col.addEventListener("drop", (e) => {
         e.preventDefault(); col.classList.remove("drag-target");
-        if (container._draggingId) onStatusChange(container._draggingId, gk);
+        if (container._draggingId) {
+          if (gk === "abandoned") {
+            if (!confirm("Move this idea to Abandoned? This marks it as dropped.")) return;
+          }
+          onStatusChange(container._draggingId, gk);
+        }
       });
     }
 
@@ -560,6 +611,20 @@ export function renderBoard(container, ideas, {
     col.appendChild(list);
     container.appendChild(col);
   });
+
+  // Empty state
+  if (ideas.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "board-empty-state";
+    const msg = document.createElement("p");
+    msg.textContent = "No ideas match your current filters.";
+    const hint = document.createElement("p");
+    hint.className = "board-empty-hint";
+    hint.textContent = "Try adjusting your filters or clearing them.";
+    empty.appendChild(msg);
+    empty.appendChild(hint);
+    container.appendChild(empty);
+  }
 }
 
 // ── Lightbox ─────────────────────────────────────────────
@@ -573,7 +638,7 @@ export function closeLightbox() {
 }
 
 export function openLightbox(idea, {
-  editable = false, onSave = null, milestones = [], allTags = [],
+  editable = false, onSave = null, milestones = [], allTags = [], loading = false,
 }) {
   closeLightbox();
 
@@ -629,6 +694,20 @@ export function openLightbox(idea, {
     meta.appendChild(row);
   });
   panel.appendChild(meta);
+
+  if (loading) {
+    const loadingEl = document.createElement("div");
+    loadingEl.className = "lightbox-loading";
+    loadingEl.textContent = "Loading details...";
+    panel.appendChild(loadingEl);
+    backdrop.appendChild(panel);
+    document.body.appendChild(backdrop);
+    function onKey(e) { if (e.key === "Escape") closeLightbox(); }
+    document.addEventListener("keydown", onKey);
+    backdrop._onKeydown = onKey;
+    document.body.classList.add("lightbox-open");
+    return;
+  }
 
   // Text sections
   [["Summary", idea.summary], ["Details", idea.details], ["Impact", idea.impact]].forEach(([label, text]) => {
@@ -761,7 +840,10 @@ export function openLightbox(idea, {
     const form = document.createElement("form");
     form.className = "lightbox-edit-form";
 
-    function field(labelText, name, type, value, options) {
+    const gridFields = document.createElement("div");
+    gridFields.className = "lightbox-edit-grid";
+
+    function field(container, labelText, name, type, value, options) {
       const lbl = document.createElement("label"); lbl.textContent = labelText;
       if (type === "select") {
         const sel = document.createElement("select"); sel.name = name;
@@ -780,24 +862,27 @@ export function openLightbox(idea, {
         const inp = document.createElement("input"); inp.type = type; inp.name = name; inp.value = value || "";
         lbl.appendChild(inp);
       }
-      form.appendChild(lbl);
+      container.appendChild(lbl);
     }
 
-    field("Title", "title", "text", idea.title);
-    field("Status", "status", "select", idea.status, STATUS_ORDER.map((s) => ({ value: s, label: STATUS_LABELS[s] })));
-    field("Priority", "priority", "select", idea.priority, ["Critical", "High", "Medium", "Low"]);
-    field("Effort", "effort", "select", idea.effort, ["Low", "Medium", "High", "Unknown"]);
-    field("Category", "category", "text", idea.category);
-    field("Submitter Name", "submitterName", "text", idea.submitterName);
-    field("Submitter Email", "submitterEmail", "text", idea.submitterEmail);
-    field("Department", "department", "text", idea.department);
-    field("Assignee Email", "assigneeEmail", "text", idea.assigneeEmail);
-    field("Start Date", "startDate", "date", idea.startDate);
-    field("Target Date", "targetDate", "date", idea.targetDate);
-    field("Summary", "summary", "textarea", idea.summary);
-    field("Details", "details", "textarea", idea.details);
-    field("Impact", "impact", "textarea", idea.impact);
-    field("Tags (comma separated)", "tags", "text", (idea.tags || []).join(", "));
+    field(gridFields, "Title", "title", "text", idea.title);
+    field(gridFields, "Status", "status", "select", idea.status, STATUS_ORDER.map((s) => ({ value: s, label: STATUS_LABELS[s] })));
+    field(gridFields, "Priority", "priority", "select", idea.priority, ["Critical", "High", "Medium", "Low"]);
+    field(gridFields, "Effort", "effort", "select", idea.effort, ["Low", "Medium", "High", "Unknown"]);
+    field(gridFields, "Category", "category", "text", idea.category);
+    field(gridFields, "Submitter Name", "submitterName", "text", idea.submitterName);
+    field(gridFields, "Submitter Email", "submitterEmail", "text", idea.submitterEmail);
+    field(gridFields, "Department", "department", "text", idea.department);
+    field(gridFields, "Assignee Email", "assigneeEmail", "text", idea.assigneeEmail);
+    field(gridFields, "Start Date", "startDate", "date", idea.startDate);
+    field(gridFields, "Target Date", "targetDate", "date", idea.targetDate);
+    field(gridFields, "Tags (comma separated)", "tags", "text", (idea.tags || []).join(", "));
+    form.appendChild(gridFields);
+
+    // Full-width textareas below the grid
+    field(form, "Summary", "summary", "textarea", idea.summary);
+    field(form, "Details", "details", "textarea", idea.details);
+    field(form, "Impact", "impact", "textarea", idea.impact);
 
     const saveBtn = document.createElement("button");
     saveBtn.type = "submit"; saveBtn.className = "mini-button"; saveBtn.textContent = "Save Changes";

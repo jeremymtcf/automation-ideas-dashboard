@@ -15,17 +15,22 @@ function refresh(filterState) {
   currentFilter = filterState;
   const filtered = applyFilters(ideas, filterState);
   renderProgressBar(progressBarEl, filtered);
-  renderBoard(boardEl, filtered, {
-    groupBy: filterState.groupBy || "status",
-    editable: false,
-    onCardClick: async (idea) => {
-      let milestones = [];
-      try {
-        const r = await fetch("/api/ideas/" + idea.id + "/milestones");
-        if (r.ok) milestones = (await r.json()).milestones || [];
-      } catch {}
-      openLightbox(idea, { editable: false, milestones });
-    },
+  boardEl.classList.add("board-updating");
+  requestAnimationFrame(() => {
+    renderBoard(boardEl, filtered, {
+      groupBy: filterState.groupBy || "status",
+      editable: false,
+      onCardClick: async (idea) => {
+        openLightbox(idea, { editable: false, milestones: [], loading: true });
+        let milestones = [];
+        try {
+          const r = await fetch("/api/ideas/" + idea.id + "/milestones");
+          if (r.ok) milestones = (await r.json()).milestones || [];
+        } catch {}
+        openLightbox(idea, { editable: false, milestones });
+      },
+    });
+    requestAnimationFrame(() => boardEl.classList.remove("board-updating"));
   });
 }
 

@@ -848,3 +848,74 @@ body.lightbox-open { overflow: hidden; }
   .lightbox-header h2 { font-size: 18px; }
   .milestone-entry { flex-wrap: wrap; }
 }
+
+/* ═══════════════════════════════════════════════════════════
+   CRITIQUE FIXES
+   ═══════════════════════════════════════════════════════════ */
+
+/* ── Narrower columns for 10-status fit ── */
+.board { grid-auto-columns: minmax(170px, 1fr); }
+
+/* ── Filter toggle + collapsible panel ── */
+.filter-toggle-row { margin-bottom: 4px; }
+.filter-toggle-btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  width: auto; margin: 0; padding: 6px 12px;
+  font-family: var(--font-mono); font-size: 11px; font-weight: 500;
+  letter-spacing: 0.07em; text-transform: uppercase;
+  background: var(--surface-2); color: var(--text-2);
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  cursor: pointer; transition: color 0.2s, border-color 0.2s, background 0.2s;
+}
+.filter-toggle-btn:hover { color: var(--accent); border-color: var(--accent-mid); background: var(--accent-lo); transform: none; }
+.filter-toggle-open { color: var(--accent); border-color: var(--accent-mid); }
+.filter-badge {
+  font-family: var(--font-mono); font-size: 10px; font-weight: 600;
+  background: var(--accent); color: #0a0800;
+  border-radius: 999px; padding: 0 5px; min-width: 16px;
+  text-align: center; line-height: 16px;
+}
+.filter-badge.hidden { display: none; }
+.filter-panel { overflow: hidden; transition: max-height 0.3s ease, opacity 0.3s ease; }
+.filter-panel.hidden { max-height: 0; opacity: 0; pointer-events: none; margin: 0; padding: 0; }
+.filter-panel:not(.hidden) { max-height: 300px; opacity: 1; }
+
+/* ── Date filter labels ── */
+.filter-date-label {
+  display: inline-flex; align-items: center; gap: 4px;
+  font-family: var(--font-mono); font-size: 10px; font-weight: 500;
+  letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted);
+  margin: 0;
+}
+.filter-date-label .filter-date { margin-top: 0; }
+
+/* ── Board empty state ── */
+.board-empty-state {
+  grid-column: 1 / -1;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  min-height: 200px; padding: 40px 20px; text-align: center;
+}
+.board-empty-state p { font-size: 15px; color: var(--text-2); margin: 0 0 6px; }
+.board-empty-hint { font-family: var(--font-mono); font-size: 12px; color: var(--muted); }
+
+/* ── Lightbox loading state ── */
+.lightbox-loading {
+  font-family: var(--font-mono); font-size: 12px; color: var(--muted);
+  text-align: center; padding: 24px 0;
+  animation: pulse 1.5s ease-in-out infinite;
+}
+@keyframes pulse { 0%, 100% { opacity: 0.5; } 50% { opacity: 1; } }
+
+/* ── Lightbox edit 2-column grid ── */
+.lightbox-edit-grid {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px;
+}
+.lightbox-edit-grid label { margin-top: 10px; }
+@media (max-width: 640px) { .lightbox-edit-grid { grid-template-columns: 1fr; } }
+
+/* ── Board transition ── */
+.board { transition: opacity 0.15s ease; }
+.board.board-updating { opacity: 0.6; }
+
+/* ── Progress bar legend sizing fix ── */
+.progress-bar-legend-item { font-size: 10px; }
