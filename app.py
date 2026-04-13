@@ -955,6 +955,122 @@ def roadmap_feed():
     )
 
 
+@app.get("/api/ideas/<int:idea_id>/milestones")
+@login_required
+def get_idea_milestones(idea_id):
+    with get_conn() as conn:
+        rows = conn.execute(
+            """
+            SELECT id, status, reached_at, set_by_email
+            FROM idea_milestones
+            WHERE idea_id = ?
+            ORDER BY reached_at ASC, id ASC
+            """,
+            (idea_id,),
+        ).fetchall()
+
+    milestones = [
+        {
+            "id": row["id"],
+            "status": row["status"],
+            "reachedAt": row["reached_at"],
+            "setByEmail": row["set_by_email"],
+        }
+        for row in rows
+    ]
+    return jsonify({"milestones": milestones})
+
+
+@app.get("/api/tags")
+@login_required
+def list_tags():
+    with get_conn() as conn:
+        rows = conn.execute("SELECT tags FROM ideas WHERE tags IS NOT NULL AND tags != '[]'").fetchall()
+
+    all_tags = set()
+    for row in rows:
+        try:
+            tags = json.loads(row["tags"])
+            if isinstance(tags, list):
+                all_tags.update(t for t in tags if isinstance(t, str))
+        except (TypeError, json.JSONDecodeError):
+            pass
+
+    return jsonify({"tags": sorted(all_tags)})
+
+
+@app.get("/api/filters")
+@login_required
+def list_filters():
+    user_id = session.get("user_id")
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT id, name, filter_config, created_at FROM saved_filters WHERE user_id = ? ORDER BY name",
+            (user_id,),
+        ).fetchall()
+
+    filters = []
+    for row in rows:
+        try:
+            config = json.loads(row["filter_config"])
+        except (TypeError, json.JSONDecodeError):
+            config = {}
+        filters.append({
+            "id": row["id"],
+            "name": row["name"],
+            "filterConfig": config,
+            "createdAt": row["created_at"],
+        })
+    return jsonify({"filters": filters})
+
+
+@app.post("/api/filters")
+@login_required
+def create_filter():
+    payload = request.get_json(silent=True) or {}
+    name = str(payload.get("name", "")).strip()
+    filter_config = payload.get("filterConfig")
+
+    if not name:
+        return jsonify({"error": "Filter name is required"}), 400
+    if not isinstance(filter_config, dict):
+        return jsonify({"error": "filterConfig must be an object"}), 400
+
+    user_id = session.get("user_id")
+    ts = now_iso()
+
+    with get_conn() as conn:
+        cursor = conn.execute(
+            """
+            INSERT INTO saved_filters (user_id, name, filter_config, created_at)
+            VALUES (?, ?, ?, ?)
+            """,
+            (user_id, name, json.dumps(filter_config), ts),
+        )
+        return jsonify({
+            "filter": {
+                "id": cursor.lastrowid,
+                "name": name,
+                "filterConfig": filter_config,
+                "createdAt": ts,
+            }
+        }), 201
+
+
+@app.delete("/api/filters/<int:filter_id>")
+@login_required
+def delete_filter(filter_id):
+    user_id = session.get("user_id")
+    with get_conn() as conn:
+        cursor = conn.execute(
+            "DELETE FROM saved_filters WHERE id = ? AND user_id = ?",
+            (filter_id, user_id),
+        )
+        if cursor.rowcount == 0:
+            return jsonify({"error": "Filter not found"}), 404
+    return jsonify({"ok": True})
+
+
 if __name__ == "__main__":
     init_db()
     app.run(debug=True, host="0.0.0.0", port=5055)
