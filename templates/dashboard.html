@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>TCF Automation Admin Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=Epilogue:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}" />
+</head>
+<body>
+  <div class="bg-shape bg-shape-a"></div>
+  <div class="bg-shape bg-shape-b"></div>
+
+  <header class="topbar">
+    <div>
+      <p class="eyebrow">TCF Internal Tooling</p>
+      <h1>Automation Roadmap Dashboard</h1>
+      <p class="subtitle">Signed in as {{ user_email }}. Manage ideas, users, logs, and visual settings.</p>
+    </div>
+    <a class="logout-link" href="{{ url_for('logout') }}">Log out</a>
+  </header>
+
+  <main class="dashboard-layout">
+    <section class="panel board-panel">
+      <div class="board-head">
+        <h2>Idea Board</h2>
+        <div class="filters">
+          <input id="search-filter" type="search" placeholder="Search title, summary, details" />
+          <select id="category-filter">
+            <option value="all">All categories</option>
+          </select>
+          <select id="effort-filter">
+            <option value="all">All effort</option>
+            <option value="low">Low</option>
+            <option value="medium">Medium</option>
+            <option value="high">High</option>
+            <option value="unknown">Unknown</option>
+          </select>
+          <select id="priority-filter">
+            <option value="all">All priority</option>
+            <option value="critical">Critical</option>
+            <option value="high">High</option>
+            <option value="medium">Medium</option>
+            <option value="low">Low</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="board" class="board" data-status-order='{{ status_order | tojson }}'></div>
+    </section>
+
+    <section class="panel settings-panel">
+      <h2>Card Color Settings</h2>
+      <p class="subtitle">Choose whether cards are color-coded by priority or by status.</p>
+
+      <form id="card-style-form" class="admin-form">
+        <label>Color by
+          <select name="groupBy" id="style-group-by">
+            <option value="priority">Priority</option>
+            <option value="status">Status</option>
+          </select>
+        </label>
+
+        <div class="style-grid">
+          <div>
+            <p class="mini-title">Priority colors</p>
+            <label>Critical <input type="color" name="priority_critical" /></label>
+            <label>High <input type="color" name="priority_high" /></label>
+            <label>Medium <input type="color" name="priority_medium" /></label>
+            <label>Low <input type="color" name="priority_low" /></label>
+          </div>
+          <div>
+            <p class="mini-title">Status colors</p>
+            <label>Submitted <input type="color" name="status_submitted" /></label>
+            <label>Triage <input type="color" name="status_triage" /></label>
+            <label>In Discovery <input type="color" name="status_in_discovery" /></label>
+            <label>Planned <input type="color" name="status_planned" /></label>
+            <label>In Progress <input type="color" name="status_in_progress" /></label>
+            <label>Completed <input type="color" name="status_completed" /></label>
+          </div>
+        </div>
+        <button type="submit">Save Card Colors</button>
+      </form>
+      <p id="style-status" class="form-status" role="status"></p>
+    </section>
+
+    <section class="panel user-panel">
+      <h2>User Management</h2>
+      <p class="subtitle">Add users, change role, reset passwords, deactivate/reactivate access.</p>
+
+      <form id="create-user-form" class="admin-form">
+        <label>Email
+          <input type="email" name="email" required placeholder="user@company.com" />
+        </label>
+        <label>Role
+          <select name="role">
+            <option value="viewer">Viewer</option>
+            <option value="admin">Admin</option>
+          </select>
+        </label>
+        <label>Temporary password
+          <input type="text" name="password" required minlength="8" placeholder="Minimum 8 characters" />
+        </label>
+        <button type="submit">Add User</button>
+      </form>
+      <p id="user-form-status" class="form-status" role="status"></p>
+      <div id="users-list" class="users-list"></div>
+    </section>
+
+    <section class="panel logs-panel">
+      <h2>Audit Logs</h2>
+      <p class="subtitle">Recent security and management actions.</p>
+      <div id="audit-logs" class="audit-logs"></div>
+    </section>
+  </main>
+
+  <template id="card-template">
+    <article class="idea-card" draggable="true">
+      <div class="card-head">
+        <span class="category-pill"></span>
+        <span class="priority-pill"></span>
+      </div>
+      <h3></h3>
+      <p class="summary"></p>
+      <p class="small-meta"></p>
+      <div class="meta-row">
+        <span class="effort-chip"></span>
+      </div>
+      <div class="image-strip"></div>
+      <button class="mini-button" type="button">Edit</button>
+      <form class="edit-form hidden">
+        <label>Title
+          <input name="title" type="text" />
+        </label>
+        <label>Category
+          <input name="category" type="text" />
+        </label>
+        <label>Priority
+          <select name="priority">
+            <option>Critical</option>
+            <option>High</option>
+            <option>Medium</option>
+            <option>Low</option>
+          </select>
+        </label>
+        <label>Effort
+          <select name="effort">
+            <option>Low</option>
+            <option>Medium</option>
+            <option>High</option>
+            <option>Unknown</option>
+          </select>
+        </label>
+        <label>Status
+          <select name="status">
+            <option value="submitted">Submitted</option>
+            <option value="triage">Triage</option>
+            <option value="in_discovery">In Discovery</option>
+            <option value="planned">Planned</option>
+            <option value="in_progress">In Progress</option>
+            <option value="completed">Completed</option>
+          </select>
+        </label>
+        <label>Submitter Name
+          <input name="submitterName" type="text" required />
+        </label>
+        <label>Submitter Email
+          <input name="submitterEmail" type="text" />
+        </label>
+        <label>Department
+          <input name="department" type="text" />
+        </label>
+        <label>Summary
+          <textarea name="summary" rows="2"></textarea>
+        </label>
+        <label>Details
+          <textarea name="details" rows="3"></textarea>
+        </label>
+        <label>Impact
+          <textarea name="impact" rows="2"></textarea>
+        </label>
+        <button class="mini-button" type="submit">Save</button>
+      </form>
+    </article>
+  </template>
+
+  <script src="{{ url_for('static', filename='dashboard.js') }}" defer></script>
+</body>
+</html>

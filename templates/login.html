@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Admin Login | TCF Automation Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=Epilogue:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}" />
+</head>
+<body>
+  <main class="login-shell">
+    <section class="panel login-panel">
+      <p class="eyebrow">TCF Admin</p>
+      <h1>Dashboard Login</h1>
+      {% if error %}
+      <p class="error-text">{{ error }}</p>
+      {% endif %}
+      <form method="post" action="{{ url_for('login', next=request.args.get('next')) }}">
+        <label>Email
+          <input type="email" name="email" required />
+        </label>
+        <label>Password
+          <input type="password" name="password" required />
+        </label>
+        <button type="submit">Sign in</button>
+      </form>
+      <a class="admin-link" href="{{ url_for('intake_page') }}">Back to intake form</a>
+    </section>
+  </main>
+</body>
+</html>

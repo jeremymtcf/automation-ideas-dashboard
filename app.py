@@ -1,0 +1,849 @@
+import json
+import os
+import re
+import sqlite3
+import uuid
+from datetime import datetime
+from functools import wraps
+from pathlib import Path
+
+from flask import (
+    Flask,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    send_from_directory,
+    session,
+    url_for,
+)
+from werkzeug.security import check_password_hash, generate_password_hash
+from werkzeug.utils import secure_filename
+
+BASE_DIR = Path(__file__).resolve().parent
+DB_PATH = BASE_DIR / "ideas.db"
+UPLOAD_DIR = BASE_DIR / "uploads"
+UPLOAD_DIR.mkdir(exist_ok=True)
+
+ALLOWED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
+STATUS_ORDER = ["submitted", "triage", "in_discovery", "planned", "in_progress", "completed"]
+USER_ROLES = {"admin", "viewer"}
+HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+DEFAULT_TITLE = "Untitled idea"
+DEFAULT_CATEGORY = "Uncategorized"
+DEFAULT_EFFORT = "Unknown"
+DEFAULT_PRIORITY = "Medium"
+
+DEFAULT_CARD_STYLE_CONFIG = {
+    "groupBy": "priority",
+    "priorityColors": {
+        "critical": "#2a1111",
+        "high": "#251908",
+        "medium": "#0e1e14",
+        "low": "#0e1524",
+    },
+    "statusColors": {
+        "submitted": "#141720",
+        "triage": "#1a1228",
+        "in_discovery": "#0c1624",
+        "planned": "#1c1c0a",
+        "in_progress": "#241508",
+        "completed": "#0c1e14",
+    },
+}
+
+app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = 20 * 1024 * 1024
+app.config["SECRET_KEY"] = os.getenv("TCF_DASHBOARD_SECRET_KEY", "dev-change-me")
+
+ADMIN_EMAIL = os.getenv("TCF_ADMIN_EMAIL", "admin@tcf.local").strip().lower()
+ADMIN_PASSWORD = os.getenv("TCF_ADMIN_PASSWORD", "change-this-admin-password")
+
+
+def get_conn():
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys=ON")
+    return conn
+
+
+def now_iso():
+    return datetime.utcnow().isoformat(timespec="seconds") + "Z"
+
+
+def sanitize_required_defaults(payload):
+    title = payload.get("title", "").strip() or DEFAULT_TITLE
+    category = payload.get("category", "").strip() or DEFAULT_CATEGORY
+    status = payload.get("status", "").strip() or "submitted"
+    effort = payload.get("effort", "").strip() or DEFAULT_EFFORT
+    priority = payload.get("priority", "").strip() or DEFAULT_PRIORITY
+    summary = payload.get("summary", "").strip()
+
+    if status not in STATUS_ORDER:
+        status = "submitted"
+
+    return {
+        "title": title,
+        "category": category,
+        "status": status,
+        "effort": effort,
+        "priority": priority,
+        "summary": summary,
+    }
+
+
+def current_role():
+    return (session.get("user_role") or "").strip().lower()
+
+
+def login_required(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if session.get("user_id"):
+            return view(*args, **kwargs)
+
+        if request.path.startswith("/api/"):
+            return jsonify({"error": "Unauthorized"}), 401
+        return redirect(url_for("login", next=request.path))
+
+    return wrapped
+
+
+def admin_required(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if session.get("user_id") and current_role() == "admin":
+            return view(*args, **kwargs)
+
+        if request.path.startswith("/api/"):
+            return jsonify({"error": "Forbidden"}), 403
+
+        if not session.get("user_id"):
+            return redirect(url_for("login", next=request.path))
+
+        return redirect(url_for("view_board"))
+
+    return wrapped
+
+
+def ensure_user_columns(conn):
+    cols = {
+        row["name"]
+        for row in conn.execute("PRAGMA table_info(users)").fetchall()
+    }
+    if "is_active" not in cols:
+        conn.execute("ALTER TABLE users ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1")
+
+
+def init_db():
+    with get_conn() as conn:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS ideas (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                title TEXT NOT NULL,
+                submitter_name TEXT,
+                submitter_email TEXT,
+                department TEXT,
+                category TEXT NOT NULL,
+                status TEXT NOT NULL,
+                effort TEXT NOT NULL,
+                priority TEXT NOT NULL,
+                summary TEXT NOT NULL,
+                details TEXT,
+                impact TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS idea_images (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                idea_id INTEGER NOT NULL,
+                file_name TEXT NOT NULL,
+                original_name TEXT,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (idea_id) REFERENCES ideas(id) ON DELETE CASCADE
+            )
+            """
+        )
+
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                email TEXT NOT NULL UNIQUE,
+                password_hash TEXT NOT NULL,
+                role TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        ensure_user_columns(conn)
+
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS audit_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                actor_user_id INTEGER,
+                actor_email TEXT,
+                action TEXT NOT NULL,
+                target_type TEXT,
+                target_id TEXT,
+                details TEXT,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS settings (
+                setting_key TEXT PRIMARY KEY,
+                setting_value TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+
+        existing_admin = conn.execute(
+            "SELECT id FROM users WHERE email = ?",
+            (ADMIN_EMAIL,),
+        ).fetchone()
+
+        if not existing_admin:
+            now = now_iso()
+            conn.execute(
+                """
+                INSERT INTO users (email, password_hash, role, created_at, updated_at, is_active)
+                VALUES (?, ?, 'admin', ?, ?, 1)
+                """,
+                (ADMIN_EMAIL, generate_password_hash(ADMIN_PASSWORD), now, now),
+            )
+
+        existing_style = conn.execute(
+            "SELECT setting_key FROM settings WHERE setting_key = 'card_style_config'"
+        ).fetchone()
+        if not existing_style:
+            conn.execute(
+                """
+                INSERT INTO settings (setting_key, setting_value, updated_at)
+                VALUES ('card_style_config', ?, ?)
+                """,
+                (json.dumps(DEFAULT_CARD_STYLE_CONFIG), now_iso()),
+            )
+
+
+def allowed_file(filename):
+    ext = Path(filename).suffix.lower()
+    return ext in ALLOWED_IMAGE_EXTENSIONS
+
+
+def user_to_dict(row):
+    return {
+        "id": row["id"],
+        "email": row["email"],
+        "role": row["role"],
+        "isActive": bool(row["is_active"]),
+        "createdAt": row["created_at"],
+        "updatedAt": row["updated_at"],
+    }
+
+
+def idea_to_dict(row, images):
+    return {
+        "id": row["id"],
+        "title": row["title"],
+        "submitterName": row["submitter_name"],
+        "submitterEmail": row["submitter_email"],
+        "department": row["department"],
+        "category": row["category"],
+        "status": row["status"],
+        "effort": row["effort"],
+        "priority": row["priority"],
+        "summary": row["summary"],
+        "details": row["details"],
+        "impact": row["impact"],
+        "createdAt": row["created_at"],
+        "updatedAt": row["updated_at"],
+        "images": [f"/uploads/{img['file_name']}" for img in images],
+    }
+
+
+def fetch_all_ideas(conn):
+    rows = conn.execute(
+        """
+        SELECT *
+        FROM ideas
+        ORDER BY
+            CASE status
+                WHEN 'submitted' THEN 1
+                WHEN 'triage' THEN 2
+                WHEN 'in_discovery' THEN 3
+                WHEN 'planned' THEN 4
+                WHEN 'in_progress' THEN 5
+                WHEN 'completed' THEN 6
+                ELSE 99
+            END,
+            created_at DESC
+        """
+    ).fetchall()
+
+    idea_ids = [row["id"] for row in rows]
+    image_map = {idea_id: [] for idea_id in idea_ids}
+
+    if idea_ids:
+        placeholders = ",".join("?" for _ in idea_ids)
+        image_rows = conn.execute(
+            f"SELECT idea_id, file_name FROM idea_images WHERE idea_id IN ({placeholders})",
+            idea_ids,
+        ).fetchall()
+        for image_row in image_rows:
+            image_map[image_row["idea_id"]].append(image_row)
+
+    return [idea_to_dict(row, image_map.get(row["id"], [])) for row in rows]
+
+
+def get_card_style_config(conn):
+    row = conn.execute(
+        "SELECT setting_value FROM settings WHERE setting_key = 'card_style_config'"
+    ).fetchone()
+    if not row:
+        return DEFAULT_CARD_STYLE_CONFIG
+    try:
+        parsed = json.loads(row["setting_value"])
+    except (TypeError, json.JSONDecodeError):
+        return DEFAULT_CARD_STYLE_CONFIG
+
+    cfg = dict(DEFAULT_CARD_STYLE_CONFIG)
+    cfg.update({k: v for k, v in parsed.items() if k in cfg})
+
+    for section in ("priorityColors", "statusColors"):
+        merged = dict(DEFAULT_CARD_STYLE_CONFIG[section])
+        incoming = parsed.get(section) if isinstance(parsed.get(section), dict) else {}
+        for key, value in incoming.items():
+            if isinstance(value, str) and HEX_COLOR_RE.fullmatch(value):
+                merged[key] = value
+        cfg[section] = merged
+
+    if cfg.get("groupBy") not in {"priority", "status"}:
+        cfg["groupBy"] = "priority"
+
+    return cfg
+
+
+def validate_card_style_config(payload):
+    if not isinstance(payload, dict):
+        return None, "Invalid payload"
+
+    group_by = payload.get("groupBy")
+    if group_by not in {"priority", "status"}:
+        return None, "groupBy must be priority or status"
+
+    out = {
+        "groupBy": group_by,
+        "priorityColors": dict(DEFAULT_CARD_STYLE_CONFIG["priorityColors"]),
+        "statusColors": dict(DEFAULT_CARD_STYLE_CONFIG["statusColors"]),
+    }
+
+    for section, allowed_keys in (
+        ("priorityColors", DEFAULT_CARD_STYLE_CONFIG["priorityColors"].keys()),
+        ("statusColors", DEFAULT_CARD_STYLE_CONFIG["statusColors"].keys()),
+    ):
+        incoming = payload.get(section)
+        if not isinstance(incoming, dict):
+            return None, f"{section} must be an object"
+        for key in allowed_keys:
+            value = incoming.get(key)
+            if not isinstance(value, str) or not HEX_COLOR_RE.fullmatch(value):
+                return None, f"{section}.{key} must be a hex color like #AABBCC"
+            out[section][key] = value
+
+    return out, None
+
+
+def log_audit(conn, action, target_type=None, target_id=None, details=None):
+    conn.execute(
+        """
+        INSERT INTO audit_logs (actor_user_id, actor_email, action, target_type, target_id, details, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            session.get("user_id"),
+            session.get("user_email"),
+            action,
+            target_type,
+            str(target_id) if target_id is not None else None,
+            json.dumps(details or {}),
+            now_iso(),
+        ),
+    )
+
+
+@app.get("/")
+def intake_page():
+    return render_template("intake.html")
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if request.method == "GET":
+        return render_template("login.html")
+
+    email = request.form.get("email", "").strip().lower()
+    password = request.form.get("password", "")
+
+    with get_conn() as conn:
+        user = conn.execute(
+            "SELECT id, email, password_hash, role, is_active FROM users WHERE email = ?",
+            (email,),
+        ).fetchone()
+
+    if not user or not check_password_hash(user["password_hash"], password):
+        return render_template("login.html", error="Invalid credentials."), 401
+    if not user["is_active"]:
+        return render_template("login.html", error="Account inactive. Contact an admin."), 403
+
+    session["user_id"] = user["id"]
+    session["user_email"] = user["email"]
+    session["user_role"] = user["role"]
+
+    next_url = request.args.get("next")
+    if next_url:
+        return redirect(next_url)
+
+    if user["role"] == "admin":
+        return redirect(url_for("dashboard"))
+    return redirect(url_for("view_board"))
+
+
+@app.get("/logout")
+def logout():
+    session.clear()
+    return redirect(url_for("login"))
+
+
+@app.get("/dashboard")
+@admin_required
+def dashboard():
+    return render_template(
+        "dashboard.html",
+        status_order=STATUS_ORDER,
+        user_email=session.get("user_email"),
+    )
+
+
+@app.get("/board")
+def view_board():
+    return render_template("board.html", status_order=STATUS_ORDER)
+
+
+@app.get("/uploads/<path:filename>")
+def upload_file(filename):
+    return send_from_directory(UPLOAD_DIR, filename)
+
+
+@app.get("/api/ideas")
+@login_required
+def list_ideas():
+    with get_conn() as conn:
+        ideas = fetch_all_ideas(conn)
+    return jsonify({"ideas": ideas})
+
+
+@app.get("/api/public-ideas")
+def list_public_ideas():
+    with get_conn() as conn:
+        ideas = fetch_all_ideas(conn)
+    return jsonify({"ideas": ideas})
+
+
+@app.post("/api/ideas")
+def create_idea():
+    form = request.form
+    submitter_name = form.get("submitter_name", "").strip()
+    if not submitter_name:
+        return jsonify({"error": "submitter_name is required"}), 400
+
+    defaults = sanitize_required_defaults(form)
+    ts = now_iso()
+
+    with get_conn() as conn:
+        cursor = conn.execute(
+            """
+            INSERT INTO ideas (
+                title, submitter_name, submitter_email, department,
+                category, status, effort, priority,
+                summary, details, impact, created_at, updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                defaults["title"],
+                submitter_name,
+                form.get("submitter_email", "").strip(),
+                form.get("department", "").strip(),
+                defaults["category"],
+                "submitted",
+                defaults["effort"],
+                defaults["priority"],
+                defaults["summary"],
+                form.get("details", "").strip(),
+                form.get("impact", "").strip(),
+                ts,
+                ts,
+            ),
+        )
+        idea_id = cursor.lastrowid
+
+        files = request.files.getlist("images")
+        for file in files:
+            if not file or not file.filename or not allowed_file(file.filename):
+                continue
+
+            ext = Path(file.filename).suffix.lower()
+            generated_name = f"{idea_id}_{uuid.uuid4().hex}{ext}"
+            safe_name = secure_filename(generated_name)
+            file.save(UPLOAD_DIR / safe_name)
+
+            conn.execute(
+                """
+                INSERT INTO idea_images (idea_id, file_name, original_name, created_at)
+                VALUES (?, ?, ?, ?)
+                """,
+                (idea_id, safe_name, file.filename, ts),
+            )
+
+        idea_row = conn.execute("SELECT * FROM ideas WHERE id = ?", (idea_id,)).fetchone()
+        image_rows = conn.execute(
+            "SELECT file_name FROM idea_images WHERE idea_id = ?",
+            (idea_id,),
+        ).fetchall()
+
+    return jsonify({"idea": idea_to_dict(idea_row, image_rows)}), 201
+
+
+@app.patch("/api/ideas/<int:idea_id>")
+@admin_required
+def update_idea(idea_id):
+    payload = request.get_json(silent=True) or {}
+
+    editable_map = {
+        "title": "title",
+        "submitterName": "submitter_name",
+        "submitterEmail": "submitter_email",
+        "department": "department",
+        "category": "category",
+        "status": "status",
+        "effort": "effort",
+        "priority": "priority",
+        "summary": "summary",
+        "details": "details",
+        "impact": "impact",
+    }
+
+    updates = {}
+    for api_key, column in editable_map.items():
+        if api_key in payload and isinstance(payload[api_key], str):
+            updates[column] = payload[api_key].strip()
+
+    if not updates:
+        return jsonify({"error": "No valid update fields provided"}), 400
+
+    if "submitter_name" in updates and not updates["submitter_name"]:
+        return jsonify({"error": "submitterName is required"}), 400
+
+    if "title" in updates and not updates["title"]:
+        updates["title"] = DEFAULT_TITLE
+    if "category" in updates and not updates["category"]:
+        updates["category"] = DEFAULT_CATEGORY
+    if "effort" in updates and not updates["effort"]:
+        updates["effort"] = DEFAULT_EFFORT
+    if "priority" in updates and not updates["priority"]:
+        updates["priority"] = DEFAULT_PRIORITY
+
+    if "status" in updates and updates["status"] not in STATUS_ORDER:
+        return jsonify({"error": "invalid status"}), 400
+
+    updates["updated_at"] = now_iso()
+    set_clause = ", ".join(f"{column} = ?" for column in updates.keys())
+    values = list(updates.values()) + [idea_id]
+
+    with get_conn() as conn:
+        cursor = conn.execute(f"UPDATE ideas SET {set_clause} WHERE id = ?", values)
+        if cursor.rowcount == 0:
+            return jsonify({"error": "Idea not found"}), 404
+
+        idea_row = conn.execute("SELECT * FROM ideas WHERE id = ?", (idea_id,)).fetchone()
+        image_rows = conn.execute(
+            "SELECT file_name FROM idea_images WHERE idea_id = ?",
+            (idea_id,),
+        ).fetchall()
+        log_audit(
+            conn,
+            action="idea_updated",
+            target_type="idea",
+            target_id=idea_id,
+            details={"fields": sorted(list(updates.keys()))},
+        )
+
+    return jsonify({"idea": idea_to_dict(idea_row, image_rows)})
+
+
+@app.get("/api/users")
+@admin_required
+def list_users():
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT id, email, role, is_active, created_at, updated_at FROM users ORDER BY email"
+        ).fetchall()
+    return jsonify({"users": [user_to_dict(row) for row in rows]})
+
+
+@app.post("/api/users")
+@admin_required
+def create_user():
+    payload = request.get_json(silent=True) or {}
+    email = str(payload.get("email", "")).strip().lower()
+    password = str(payload.get("password", ""))
+    role = str(payload.get("role", "viewer")).strip().lower()
+
+    if not email or "@" not in email:
+        return jsonify({"error": "Valid email is required"}), 400
+    if len(password) < 8:
+        return jsonify({"error": "Password must be at least 8 characters"}), 400
+    if role not in USER_ROLES:
+        return jsonify({"error": "Invalid role"}), 400
+
+    now = now_iso()
+    try:
+        with get_conn() as conn:
+            cursor = conn.execute(
+                """
+                INSERT INTO users (email, password_hash, role, is_active, created_at, updated_at)
+                VALUES (?, ?, ?, 1, ?, ?)
+                """,
+                (email, generate_password_hash(password), role, now, now),
+            )
+            row = conn.execute(
+                "SELECT id, email, role, is_active, created_at, updated_at FROM users WHERE id = ?",
+                (cursor.lastrowid,),
+            ).fetchone()
+            log_audit(
+                conn,
+                action="user_created",
+                target_type="user",
+                target_id=row["id"],
+                details={"email": email, "role": role},
+            )
+    except sqlite3.IntegrityError:
+        return jsonify({"error": "User already exists"}), 409
+
+    return jsonify({"user": user_to_dict(row)}), 201
+
+
+@app.patch("/api/users/<int:user_id>/password")
+@admin_required
+def reset_user_password(user_id):
+    payload = request.get_json(silent=True) or {}
+    password = str(payload.get("password", ""))
+
+    if len(password) < 8:
+        return jsonify({"error": "Password must be at least 8 characters"}), 400
+
+    with get_conn() as conn:
+        cursor = conn.execute(
+            "UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?",
+            (generate_password_hash(password), now_iso(), user_id),
+        )
+        if cursor.rowcount == 0:
+            return jsonify({"error": "User not found"}), 404
+        log_audit(
+            conn,
+            action="password_reset",
+            target_type="user",
+            target_id=user_id,
+            details={},
+        )
+
+    return jsonify({"ok": True})
+
+
+@app.patch("/api/users/<int:user_id>/role")
+@admin_required
+def update_user_role(user_id):
+    payload = request.get_json(silent=True) or {}
+    role = str(payload.get("role", "")).strip().lower()
+
+    if role not in USER_ROLES:
+        return jsonify({"error": "Invalid role"}), 400
+
+    with get_conn() as conn:
+        current = conn.execute(
+            "SELECT id, role, is_active FROM users WHERE id = ?",
+            (user_id,),
+        ).fetchone()
+        if not current:
+            return jsonify({"error": "User not found"}), 404
+
+        if current["role"] == "admin" and role != "admin" and current["is_active"]:
+            admins = conn.execute(
+                "SELECT COUNT(*) AS total FROM users WHERE role = 'admin' AND is_active = 1"
+            ).fetchone()["total"]
+            if admins <= 1:
+                return jsonify({"error": "Cannot remove the last active admin"}), 400
+
+        conn.execute(
+            "UPDATE users SET role = ?, updated_at = ? WHERE id = ?",
+            (role, now_iso(), user_id),
+        )
+        log_audit(
+            conn,
+            action="role_updated",
+            target_type="user",
+            target_id=user_id,
+            details={"role": role},
+        )
+
+    return jsonify({"ok": True})
+
+
+@app.patch("/api/users/<int:user_id>/active")
+@admin_required
+def update_user_active(user_id):
+    payload = request.get_json(silent=True) or {}
+    is_active = payload.get("isActive")
+
+    if not isinstance(is_active, bool):
+        return jsonify({"error": "isActive must be true or false"}), 400
+
+    with get_conn() as conn:
+        current = conn.execute(
+            "SELECT id, email, role, is_active FROM users WHERE id = ?",
+            (user_id,),
+        ).fetchone()
+        if not current:
+            return jsonify({"error": "User not found"}), 404
+
+        if current["id"] == session.get("user_id") and not is_active:
+            return jsonify({"error": "You cannot deactivate your own account"}), 400
+
+        if current["role"] == "admin" and current["is_active"] and not is_active:
+            admins = conn.execute(
+                "SELECT COUNT(*) AS total FROM users WHERE role = 'admin' AND is_active = 1"
+            ).fetchone()["total"]
+            if admins <= 1:
+                return jsonify({"error": "Cannot deactivate the last active admin"}), 400
+
+        conn.execute(
+            "UPDATE users SET is_active = ?, updated_at = ? WHERE id = ?",
+            (1 if is_active else 0, now_iso(), user_id),
+        )
+        log_audit(
+            conn,
+            action="user_activated" if is_active else "user_deactivated",
+            target_type="user",
+            target_id=user_id,
+            details={"email": current["email"]},
+        )
+
+    return jsonify({"ok": True})
+
+
+@app.get("/api/audit-logs")
+@admin_required
+def list_audit_logs():
+    limit = request.args.get("limit", "100")
+    try:
+        n = max(1, min(500, int(limit)))
+    except ValueError:
+        n = 100
+
+    with get_conn() as conn:
+        rows = conn.execute(
+            """
+            SELECT id, actor_email, action, target_type, target_id, details, created_at
+            FROM audit_logs
+            ORDER BY id DESC
+            LIMIT ?
+            """,
+            (n,),
+        ).fetchall()
+
+    logs = []
+    for row in rows:
+        try:
+            details = json.loads(row["details"] or "{}")
+        except (TypeError, json.JSONDecodeError):
+            details = {}
+        logs.append(
+            {
+                "id": row["id"],
+                "actorEmail": row["actor_email"],
+                "action": row["action"],
+                "targetType": row["target_type"],
+                "targetId": row["target_id"],
+                "details": details,
+                "createdAt": row["created_at"],
+            }
+        )
+
+    return jsonify({"logs": logs})
+
+
+@app.get("/api/card-style")
+def get_card_style():
+    with get_conn() as conn:
+        config = get_card_style_config(conn)
+    return jsonify({"config": config})
+
+
+@app.patch("/api/card-style")
+@admin_required
+def update_card_style():
+    payload = request.get_json(silent=True) or {}
+    config, error = validate_card_style_config(payload)
+    if error:
+        return jsonify({"error": error}), 400
+
+    with get_conn() as conn:
+        conn.execute(
+            "UPDATE settings SET setting_value = ?, updated_at = ? WHERE setting_key = 'card_style_config'",
+            (json.dumps(config), now_iso()),
+        )
+        log_audit(
+            conn,
+            action="card_style_updated",
+            target_type="settings",
+            target_id="card_style_config",
+            details={"groupBy": config["groupBy"]},
+        )
+
+    return jsonify({"config": config})
+
+
+@app.get("/api/roadmap-feed")
+@login_required
+def roadmap_feed():
+    with get_conn() as conn:
+        ideas = fetch_all_ideas(conn)
+
+    return jsonify(
+        {
+            "generatedAt": now_iso(),
+            "source": "tcf-automation-intake",
+            "items": ideas,
+        }
+    )
+
+
+if __name__ == "__main__":
+    init_db()
+    app.run(debug=True, host="0.0.0.0", port=5055)
+else:
+    init_db()
