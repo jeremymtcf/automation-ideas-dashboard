@@ -26,7 +26,7 @@ UPLOAD_DIR = BASE_DIR / "uploads"
 UPLOAD_DIR.mkdir(exist_ok=True)
 
 ALLOWED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
-STATUS_ORDER = ["submitted", "triage", "in_discovery", "planned", "in_progress", "completed"]
+STATUS_ORDER = ["submitted", "in_discovery", "ideation", "planned", "pending_approval", "started", "in_progress", "in_testing", "completed", "abandoned"]
 USER_ROLES = {"admin", "viewer"}
 HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 
@@ -45,11 +45,15 @@ DEFAULT_CARD_STYLE_CONFIG = {
     },
     "statusColors": {
         "submitted": "#141720",
-        "triage": "#1a1228",
         "in_discovery": "#0c1624",
+        "ideation": "#1a1228",
         "planned": "#1c1c0a",
+        "pending_approval": "#1e1a0e",
+        "started": "#1a1508",
         "in_progress": "#241508",
+        "in_testing": "#0e1e1e",
         "completed": "#0c1e14",
+        "abandoned": "#1e1010",
     },
 }
 
@@ -136,6 +140,22 @@ def ensure_user_columns(conn):
         conn.execute("ALTER TABLE users ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1")
 
 
+def ensure_idea_columns(conn):
+    cols = {
+        row["name"]
+        for row in conn.execute("PRAGMA table_info(ideas)").fetchall()
+    }
+    new_cols = {
+        "assignee_email": "TEXT",
+        "start_date": "TEXT",
+        "target_date": "TEXT",
+        "tags": "TEXT DEFAULT '[]'",
+    }
+    for col_name, col_type in new_cols.items():
+        if col_name not in cols:
+            conn.execute(f"ALTER TABLE ideas ADD COLUMN {col_name} {col_type}")
+
+
 def init_db():
     with get_conn() as conn:
         conn.execute(
@@ -185,6 +205,37 @@ def init_db():
             """
         )
         ensure_user_columns(conn)
+        ensure_idea_columns(conn)
+
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS idea_milestones (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                idea_id INTEGER NOT NULL,
+                status TEXT NOT NULL,
+                reached_at TEXT NOT NULL,
+                set_by_email TEXT,
+                FOREIGN KEY (idea_id) REFERENCES ideas(id) ON DELETE CASCADE
+            )
+            """
+        )
+
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS saved_filters (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL,
+                name TEXT NOT NULL,
+                filter_config TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            )
+            """
+        )
+
+        conn.execute(
+            "UPDATE ideas SET status = 'in_discovery' WHERE status = 'triage'"
+        )
 
         conn.execute(
             """
@@ -237,6 +288,27 @@ def init_db():
                 """,
                 (json.dumps(DEFAULT_CARD_STYLE_CONFIG), now_iso()),
             )
+
+        existing_style_row = conn.execute(
+            "SELECT setting_value FROM settings WHERE setting_key = 'card_style_config'"
+        ).fetchone()
+        if existing_style_row:
+            try:
+                existing_config = json.loads(existing_style_row["setting_value"])
+                status_colors = existing_config.get("statusColors", {})
+                updated = False
+                for key, value in DEFAULT_CARD_STYLE_CONFIG["statusColors"].items():
+                    if key not in status_colors:
+                        status_colors[key] = value
+                        updated = True
+                if updated:
+                    existing_config["statusColors"] = status_colors
+                    conn.execute(
+                        "UPDATE settings SET setting_value = ?, updated_at = ? WHERE setting_key = 'card_style_config'",
+                        (json.dumps(existing_config), now_iso()),
+                    )
+            except (TypeError, json.JSONDecodeError):
+                pass
 
 
 def allowed_file(filename):
