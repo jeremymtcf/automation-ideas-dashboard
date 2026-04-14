@@ -1,8 +1,9 @@
 import {
-  applyFilters, createFilterBar, renderProgressBar,
+  applyFilters, createFilterBar, createViewTabs, renderProgressBar,
   renderBoard, renderTimeline, openLightbox,
 } from "./shared.js";
 
+const viewTabsEl = document.getElementById("view-tabs");
 const filterBarEl = document.getElementById("filter-bar");
 const progressBarEl = document.getElementById("progress-bar");
 const boardEl = document.getElementById("board");
@@ -24,22 +25,31 @@ async function handleCardClick(idea) {
 }
 
 function refresh(fs) {
-  currentFilter = fs;
-  const filtered = applyFilters(ideas, fs);
+  if (fs) currentFilter = fs;
+  const filtered = applyFilters(ideas, currentFilter);
   renderProgressBar(progressBarEl, filtered);
+
+  const groupBy = filterBarEl.querySelector(".filter-group-by");
+  if (groupBy) groupBy.style.display = currentFilter.viewMode === "timeline" ? "none" : "";
+
   boardEl.classList.add("board-updating");
   requestAnimationFrame(() => {
-    if (fs.viewMode === "timeline") {
+    if (currentFilter.viewMode === "timeline") {
       renderTimeline(boardEl, filtered, { onCardClick: handleCardClick });
     } else {
       renderBoard(boardEl, filtered, {
-        groupBy: fs.groupBy || "status", editable: true,
+        groupBy: currentFilter.groupBy || "status", editable: true,
         onCardClick: handleCardClick,
         onStatusChange: async (id, status) => { if (await patchIdea(id, { status })) loadAuditLogs(); },
       });
     }
     requestAnimationFrame(() => boardEl.classList.remove("board-updating"));
   });
+}
+
+function handleViewSwitch(mode) {
+  currentFilter.viewMode = mode;
+  refresh();
 }
 
 async function patchIdea(id, patch) {
@@ -76,6 +86,7 @@ function rebuildFilters() {
 async function loadIdeas() {
   const r = await fetch("/api/ideas"); if (!r.ok) return;
   ideas = (await r.json()).ideas || [];
+  createViewTabs(viewTabsEl, handleViewSwitch);
   rebuildFilters(); refresh(currentFilter);
 }
 

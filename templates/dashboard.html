@@ -19,11 +19,14 @@
     <a class="logout-link" href="{{ url_for('logout') }}">Log out</a>
   </header>
   <main class="dashboard-layout">
-    <section class="panel board-panel">
-      <div id="filter-bar" class="filter-bar"></div>
-      <div id="progress-bar"></div>
-      <div id="board" class="board"></div>
-    </section>
+    <div class="tabbed-panel-wrapper">
+      <div id="view-tabs"></div>
+      <section class="panel board-panel tabbed-panel">
+        <div id="filter-bar" class="filter-bar"></div>
+        <div id="progress-bar"></div>
+        <div id="board" class="board"></div>
+      </section>
+    </div>
     <section class="panel settings-panel">
       <h2>Card Color Settings</h2>
       <p class="subtitle">Choose whether cards are color-coded by priority or by status.</p>
@@ -34,27 +37,25 @@
             <option value="status">Status</option>
           </select>
         </label>
-        <div class="style-grid">
-          <div>
-            <p class="mini-title">Priority colors</p>
-            <label>Critical <input type="color" name="priority_critical" /></label>
-            <label>High <input type="color" name="priority_high" /></label>
-            <label>Medium <input type="color" name="priority_medium" /></label>
-            <label>Low <input type="color" name="priority_low" /></label>
-          </div>
-          <div>
-            <p class="mini-title">Status colors</p>
-            <label>Submitted <input type="color" name="status_submitted" /></label>
-            <label>In Discovery <input type="color" name="status_in_discovery" /></label>
-            <label>Ideation <input type="color" name="status_ideation" /></label>
-            <label>Planned <input type="color" name="status_planned" /></label>
-            <label>Pending Approval <input type="color" name="status_pending_approval" /></label>
-            <label>Started <input type="color" name="status_started" /></label>
-            <label>In Progress <input type="color" name="status_in_progress" /></label>
-            <label>In Testing <input type="color" name="status_in_testing" /></label>
-            <label>Completed <input type="color" name="status_completed" /></label>
-            <label>Abandoned <input type="color" name="status_abandoned" /></label>
-          </div>
+        <p class="mini-title">Priority colors</p>
+        <div class="color-grid">
+          <label>Critical <input type="color" name="priority_critical" /></label>
+          <label>High <input type="color" name="priority_high" /></label>
+          <label>Medium <input type="color" name="priority_medium" /></label>
+          <label>Low <input type="color" name="priority_low" /></label>
+        </div>
+        <p class="mini-title">Status colors</p>
+        <div class="color-grid">
+          <label>Submitted <input type="color" name="status_submitted" /></label>
+          <label>In Discovery <input type="color" name="status_in_discovery" /></label>
+          <label>Ideation <input type="color" name="status_ideation" /></label>
+          <label>Planned <input type="color" name="status_planned" /></label>
+          <label>Pending Approval <input type="color" name="status_pending_approval" /></label>
+          <label>Started <input type="color" name="status_started" /></label>
+          <label>In Progress <input type="color" name="status_in_progress" /></label>
+          <label>In Testing <input type="color" name="status_in_testing" /></label>
+          <label>Completed <input type="color" name="status_completed" /></label>
+          <label>Abandoned <input type="color" name="status_abandoned" /></label>
         </div>
         <button type="submit">Save Card Colors</button>
       </form>

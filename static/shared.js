@@ -80,6 +80,36 @@ export function formatDateTime(isoString) {
   });
 }
 
+// ── View tabs ────────────────────────────────────────────
+export function createViewTabs(container, onSwitch) {
+  container.textContent = "";
+  const tabBar = document.createElement("div");
+  tabBar.className = "view-tabs";
+
+  const boardTab = document.createElement("button");
+  boardTab.type = "button";
+  boardTab.className = "view-tab view-tab-active";
+  boardTab.textContent = "Board";
+
+  const timelineTab = document.createElement("button");
+  timelineTab.type = "button";
+  timelineTab.className = "view-tab";
+  timelineTab.textContent = "Timeline";
+
+  function setActive(mode) {
+    boardTab.classList.toggle("view-tab-active", mode === "board");
+    timelineTab.classList.toggle("view-tab-active", mode === "timeline");
+    onSwitch(mode);
+  }
+
+  boardTab.addEventListener("click", () => setActive("board"));
+  timelineTab.addEventListener("click", () => setActive("timeline"));
+
+  tabBar.appendChild(boardTab);
+  tabBar.appendChild(timelineTab);
+  container.appendChild(tabBar);
+}
+
 // ── Filter logic ─────────────────────────────────────────
 export function applyFilters(ideas, filterState) {
   const text = normalize(filterState.search || "");
@@ -175,32 +205,7 @@ export function createFilterBar(container, {
   });
   groupBySelect.addEventListener("change", () => { state.groupBy = groupBySelect.value; emit(); });
 
-  // View mode toggle (Board / Timeline)
-  const viewToggle = document.createElement("div");
-  viewToggle.className = "view-toggle";
-  const boardBtn = document.createElement("button");
-  boardBtn.type = "button";
-  boardBtn.className = "view-toggle-btn view-toggle-active";
-  boardBtn.textContent = "Board";
-  const timelineBtn = document.createElement("button");
-  timelineBtn.type = "button";
-  timelineBtn.className = "view-toggle-btn";
-  timelineBtn.textContent = "Timeline";
-
-  function setViewMode(mode) {
-    state.viewMode = mode;
-    boardBtn.classList.toggle("view-toggle-active", mode === "board");
-    timelineBtn.classList.toggle("view-toggle-active", mode === "timeline");
-    groupBySelect.style.display = mode === "timeline" ? "none" : "";
-    emit();
-  }
-  boardBtn.addEventListener("click", () => setViewMode("board"));
-  timelineBtn.addEventListener("click", () => setViewMode("timeline"));
-  viewToggle.appendChild(boardBtn);
-  viewToggle.appendChild(timelineBtn);
-
   row1.appendChild(searchInput);
-  row1.appendChild(viewToggle);
   row1.appendChild(groupBySelect);
 
   if (onSaveFilter) {
@@ -672,14 +677,18 @@ export function renderTimeline(container, ideas, { onCardClick }) {
   }
 
   // ── Calculate time range ──
-  const DAY_PX = 3;
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
 
-  let rangeStartDate = new Date(today);
-  rangeStartDate.setMonth(rangeStartDate.getMonth() - 1);
-  let rangeEndDate = new Date(today);
-  rangeEndDate.setMonth(rangeEndDate.getMonth() + 6);
+  // The "viewport window" — 6 months that should fill visible width
+  const viewStart = new Date(today);
+  viewStart.setMonth(viewStart.getMonth() - 1);
+  const viewEnd = new Date(today);
+  viewEnd.setMonth(viewEnd.getMonth() + 5);
+
+  // Full data range — extends beyond viewport if data exists outside it
+  let rangeStartDate = new Date(viewStart);
+  let rangeEndDate = new Date(viewEnd);
 
   ideas.forEach((idea) => {
     const created = idea.createdAt ? new Date(idea.createdAt) : null;
@@ -690,17 +699,23 @@ export function renderTimeline(container, ideas, { onCardClick }) {
     if (target && target > rangeEndDate) rangeEndDate = new Date(target);
   });
 
-  // Snap rangeStart to 1st of month
+  // Snap to month boundaries
   rangeStartDate = new Date(rangeStartDate.getFullYear(), rangeStartDate.getMonth(), 1);
-  // Snap rangeEnd to end of month
   rangeEndDate = new Date(rangeEndDate.getFullYear(), rangeEndDate.getMonth() + 1, 0);
 
   const totalDays = Math.ceil((rangeEndDate - rangeStartDate) / (1000 * 60 * 60 * 24));
-  const totalWidth = totalDays * DAY_PX;
+  const viewDays = Math.ceil((viewEnd - viewStart) / (1000 * 60 * 60 * 24));
+
+  // Scale: 6-month viewport fills the scroll area width
+  // We'll measure after DOM insertion, but set a minimum px/day
+  // Use container width minus label column (200px) as the viewport
+  const scrollWidth = Math.max(container.clientWidth - 220, 600);
+  const dayPx = Math.max(scrollWidth / viewDays, 2);
+  const totalWidth = Math.ceil(totalDays * dayPx);
 
   function dateToPx(d) {
     const days = (d - rangeStartDate) / (1000 * 60 * 60 * 24);
-    return days * DAY_PX;
+    return days * dayPx;
   }
 
   // ── Sort ideas: scheduled first by start_date, then unscheduled by created_at ──

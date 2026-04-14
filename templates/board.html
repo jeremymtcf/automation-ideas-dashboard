@@ -22,11 +22,14 @@
     </div>
   </header>
   <main class="dashboard-layout">
-    <section class="panel board-panel">
-      <div id="filter-bar" class="filter-bar"></div>
-      <div id="progress-bar"></div>
-      <div id="board" class="board"></div>
-    </section>
+    <div class="tabbed-panel-wrapper">
+      <div id="view-tabs"></div>
+      <section class="panel board-panel tabbed-panel">
+        <div id="filter-bar" class="filter-bar"></div>
+        <div id="progress-bar"></div>
+        <div id="board" class="board"></div>
+      </section>
+    </div>
   </main>
   <script type="module" src="{{ url_for('static', filename='board.js') }}"></script>
 </body>
