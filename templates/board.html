@@ -9,6 +9,9 @@
   <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=Epilogue:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}" />
 </head>
+<script>
+  (function(){var t=localStorage.getItem("tcf-theme")||"dark";document.documentElement.setAttribute("data-theme",t)})();
+</script>
 <body>
   <header class="topbar">
     <div>
@@ -17,6 +20,7 @@
       <p class="subtitle">Track automation ideas across the pipeline.</p>
     </div>
     <div>
+      <button class="theme-toggle" id="theme-toggle" type="button" title="Toggle light/dark mode"></button>
       <a class="admin-link" href="{{ url_for('intake_page') }}">Submit an idea</a>
       <a class="admin-link" href="{{ url_for('login') }}">Admin Login</a>
     </div>
@@ -32,5 +36,13 @@
     </div>
   </main>
   <script type="module" src="{{ url_for('static', filename='board.js') }}"></script>
+  <script>
+    (function(){
+      var btn=document.getElementById("theme-toggle");
+      function update(){var t=document.documentElement.getAttribute("data-theme")||"dark";btn.textContent=t==="dark"?"\u2600\uFE0F":"\uD83C\uDF19";}
+      btn.addEventListener("click",function(){var t=document.documentElement.getAttribute("data-theme")==="dark"?"light":"dark";document.documentElement.setAttribute("data-theme",t);localStorage.setItem("tcf-theme",t);update();});
+      update();
+    })();
+  </script>
 </body>
 </html>

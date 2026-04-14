@@ -708,6 +708,35 @@ def update_idea(idea_id):
     return jsonify({"idea": idea_to_dict(idea_row, image_rows)})
 
 
+@app.delete("/api/ideas/<int:idea_id>")
+@admin_required
+def delete_idea(idea_id):
+    with get_conn() as conn:
+        row = conn.execute("SELECT id, title FROM ideas WHERE id = ?", (idea_id,)).fetchone()
+        if not row:
+            return jsonify({"error": "Idea not found"}), 404
+
+        # Images are CASCADE deleted via FK, but clean up files too
+        image_rows = conn.execute(
+            "SELECT file_name FROM idea_images WHERE idea_id = ?", (idea_id,)
+        ).fetchall()
+        for img in image_rows:
+            img_path = UPLOAD_DIR / img["file_name"]
+            if img_path.exists():
+                img_path.unlink()
+
+        conn.execute("DELETE FROM ideas WHERE id = ?", (idea_id,))
+        log_audit(
+            conn,
+            action="idea_deleted",
+            target_type="idea",
+            target_id=idea_id,
+            details={"title": row["title"]},
+        )
+
+    return jsonify({"ok": True})
+
+
 @app.get("/api/users")
 @admin_required
 def list_users():

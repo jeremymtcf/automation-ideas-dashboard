@@ -17,11 +17,21 @@ const styleStatus = document.getElementById("style-status");
 let ideas = [], users = [], allTags = [], savedFilters = [];
 let currentFilter = { groupBy: "status", viewMode: "board" };
 
+async function deleteIdea(id) {
+  const r = await fetch("/api/ideas/" + id, { method: "DELETE" });
+  if (!r.ok) return false;
+  ideas = ideas.filter((i) => i.id !== id);
+  rebuildFilters();
+  refresh();
+  loadAuditLogs();
+  return true;
+}
+
 async function handleCardClick(idea) {
-  openLightbox(idea, { editable: true, onSave: patchIdea, milestones: [], allTags, loading: true });
+  openLightbox(idea, { editable: true, onSave: patchIdea, onDelete: deleteIdea, milestones: [], allTags, loading: true });
   let ms = [];
   try { const r = await fetch("/api/ideas/" + idea.id + "/milestones"); if (r.ok) ms = (await r.json()).milestones || []; } catch {}
-  openLightbox(idea, { editable: true, onSave: patchIdea, milestones: ms, allTags });
+  openLightbox(idea, { editable: true, onSave: patchIdea, onDelete: deleteIdea, milestones: ms, allTags });
 }
 
 function refresh(fs) {

@@ -863,7 +863,7 @@ export function closeLightbox() {
 }
 
 export function openLightbox(idea, {
-  editable = false, onSave = null, milestones = [], allTags = [], loading = false,
+  editable = false, onSave = null, onDelete = null, milestones = [], allTags = [], loading = false,
 }) {
   closeLightbox();
 
@@ -1134,6 +1134,31 @@ export function openLightbox(idea, {
     });
 
     editSec.appendChild(form);
+
+    // Delete button
+    if (onDelete) {
+      const deleteSep = document.createElement("div");
+      deleteSep.className = "lightbox-delete-section";
+      const deleteBtn = document.createElement("button");
+      deleteBtn.type = "button";
+      deleteBtn.className = "lightbox-delete-btn";
+      deleteBtn.textContent = "Delete this idea";
+      deleteBtn.addEventListener("click", async () => {
+        if (!confirm("Permanently delete \"" + (idea.title || "Untitled idea") + "\"? This cannot be undone.")) return;
+        deleteBtn.textContent = "Deleting...";
+        deleteBtn.disabled = true;
+        const ok = await onDelete(idea.id);
+        if (ok) {
+          closeLightbox();
+        } else {
+          deleteBtn.textContent = "Delete failed — try again";
+          deleteBtn.disabled = false;
+        }
+      });
+      deleteSep.appendChild(deleteBtn);
+      editSec.appendChild(deleteSep);
+    }
+
     panel.appendChild(editSec);
   }
 

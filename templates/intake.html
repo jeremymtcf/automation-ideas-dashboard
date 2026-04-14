@@ -9,6 +9,9 @@
   <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=Epilogue:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}" />
 </head>
+<script>
+  (function(){var t=localStorage.getItem("tcf-theme")||"dark";document.documentElement.setAttribute("data-theme",t)})();
+</script>
 <body>
   <div class="bg-shape bg-shape-a"></div>
   <div class="bg-shape bg-shape-b"></div>
@@ -18,6 +21,7 @@
       <p class="eyebrow">TCF Internal Tooling</p>
       <h1>Submit an AI Automation Idea</h1>
       <p class="subtitle">Only your name is required. Everything else is optional.</p>
+      <button class="theme-toggle" id="theme-toggle" type="button" title="Toggle light/dark mode"></button>
       <a class="admin-link" href="{{ url_for('view_board') }}">See what other ideas we're working on</a>
       <a class="admin-link" href="{{ url_for('login') }}">Admin Login</a>
     </header>
@@ -96,5 +100,14 @@
   </main>
 
   <script src="{{ url_for('static', filename='intake.js') }}" defer></script>
+  <script>
+    (function(){
+      var btn=document.getElementById("theme-toggle");
+      if(!btn)return;
+      function update(){var t=document.documentElement.getAttribute("data-theme")||"dark";btn.textContent=t==="dark"?"\u2600\uFE0F":"\uD83C\uDF19";}
+      btn.addEventListener("click",function(){var t=document.documentElement.getAttribute("data-theme")==="dark"?"light":"dark";document.documentElement.setAttribute("data-theme",t);localStorage.setItem("tcf-theme",t);update();});
+      update();
+    })();
+  </script>
 </body>
 </html>
