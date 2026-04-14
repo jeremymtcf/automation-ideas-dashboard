@@ -1598,9 +1598,13 @@ label { font-size: 14px; }
 
 .lightbox-add-subtask {
   display: grid;
-  grid-template-columns: 1fr auto auto auto auto;
+  grid-template-columns: 1fr 1fr auto;
   gap: 6px;
   align-items: end;
+}
+
+.lightbox-add-subtask-full {
+  grid-column: 1 / -1;
 }
 
 .lightbox-add-subtask input {
@@ -1642,4 +1646,112 @@ label { font-size: 14px; }
   padding: 0;
   display: inline-block;
   accent-color: var(--accent);
+}
+
+/* ── Calendar input icon contrast ── */
+input[type="date"]::-webkit-calendar-picker-indicator {
+  filter: invert(1);
+  opacity: 0.6;
+  cursor: pointer;
+}
+input[type="date"]::-webkit-calendar-picker-indicator:hover {
+  opacity: 1;
+}
+[data-theme="light"] input[type="date"]::-webkit-calendar-picker-indicator {
+  filter: none;
+  opacity: 0.6;
+}
+
+/* ── Lightbox save button (header position) ── */
+.lightbox-save-header {
+  position: absolute;
+  top: 16px;
+  right: 56px;
+  width: auto;
+  margin: 0;
+  padding: 6px 14px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* ── Notes section ── */
+.lightbox-notes-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.lightbox-note-entry {
+  padding: 8px 10px;
+  background: var(--surface-2);
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border);
+}
+
+.lightbox-note-meta {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.lightbox-note-author {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--accent);
+  letter-spacing: 0.03em;
+}
+
+.lightbox-note-date {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.lightbox-note-content {
+  font-size: 13px;
+  color: var(--text);
+  line-height: 1.5;
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.lightbox-note-form {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+  margin-top: 6px;
+}
+
+.lightbox-note-form textarea {
+  flex: 1;
+  font-size: 13px;
+  padding: 6px 8px;
+  resize: vertical;
+}
+
+.lightbox-note-form button {
+  width: auto;
+  padding: 6px 14px;
+  font-size: 11px;
+}
+
+/* ── Timeline note markers ── */
+.timeline-note-marker {
+  position: absolute;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  background: var(--accent);
+  transform: translate(-50%, -50%) rotate(45deg);
+  cursor: default;
+  z-index: 2;
+  opacity: 0.8;
+}
+.timeline-note-marker:hover {
+  opacity: 1;
+  transform: translate(-50%, -50%) rotate(45deg) scale(1.4);
 }

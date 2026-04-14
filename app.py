@@ -139,6 +139,9 @@ def ensure_user_columns(conn):
     }
     if "is_active" not in cols:
         conn.execute("ALTER TABLE users ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1")
+    if "updated_at" not in cols:
+        conn.execute("ALTER TABLE users ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''")
+        conn.execute("UPDATE users SET updated_at = created_at WHERE updated_at = ''")
 
 
 def ensure_idea_columns(conn):
@@ -151,6 +154,7 @@ def ensure_idea_columns(conn):
         "start_date": "TEXT",
         "target_date": "TEXT",
         "tags": "TEXT DEFAULT '[]'",
+        "is_actual": "INTEGER DEFAULT 0",
     }
     for col_name, col_type in new_cols.items():
         if col_name not in cols:
@@ -230,6 +234,36 @@ def init_db():
                 filter_config TEXT NOT NULL,
                 created_at TEXT NOT NULL,
                 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            )
+            """
+        )
+
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS subtasks (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                idea_id INTEGER NOT NULL,
+                title TEXT NOT NULL,
+                start_date TEXT,
+                target_date TEXT,
+                is_actual INTEGER DEFAULT 0,
+                sort_order INTEGER DEFAULT 0,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                FOREIGN KEY (idea_id) REFERENCES ideas(id) ON DELETE CASCADE
+            )
+            """
+        )
+
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS idea_notes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                idea_id INTEGER NOT NULL,
+                content TEXT NOT NULL,
+                author_email TEXT,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (idea_id) REFERENCES ideas(id) ON DELETE CASCADE
             )
             """
         )
@@ -351,6 +385,7 @@ def idea_to_dict(row, images):
         "assigneeEmail": row["assignee_email"],
         "startDate": row["start_date"],
         "targetDate": row["target_date"],
+        "isActual": bool(row["is_actual"]),
         "tags": tags,
         "createdAt": row["created_at"],
         "updatedAt": row["updated_at"],
@@ -637,6 +672,10 @@ def update_idea(idea_id):
     for api_key, column in editable_map.items():
         if api_key in payload and isinstance(payload[api_key], str):
             updates[column] = payload[api_key].strip()
+
+    # Handle isActual separately (boolean, not string)
+    if "isActual" in payload and isinstance(payload["isActual"], bool):
+        updates["is_actual"] = 1 if payload["isActual"] else 0
 
     # Handle tags separately (array, not string)
     if "tags" in payload and isinstance(payload["tags"], list):
@@ -1010,6 +1049,173 @@ def get_idea_milestones(idea_id):
         for row in rows
     ]
     return jsonify({"milestones": milestones})
+
+
+def subtask_to_dict(row):
+    return {
+        "id": row["id"],
+        "ideaId": row["idea_id"],
+        "title": row["title"],
+        "startDate": row["start_date"],
+        "targetDate": row["target_date"],
+        "isActual": bool(row["is_actual"]),
+        "sortOrder": row["sort_order"],
+        "createdAt": row["created_at"],
+        "updatedAt": row["updated_at"],
+    }
+
+
+@app.get("/api/subtasks/bulk")
+@login_required
+def list_all_subtasks():
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT * FROM subtasks ORDER BY idea_id, sort_order, id"
+        ).fetchall()
+    grouped = {}
+    for r in rows:
+        key = str(r["idea_id"])
+        if key not in grouped:
+            grouped[key] = []
+        grouped[key].append(subtask_to_dict(r))
+    return jsonify({"subtasksByIdea": grouped})
+
+
+@app.get("/api/ideas/<int:idea_id>/subtasks")
+@login_required
+def list_subtasks(idea_id):
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT * FROM subtasks WHERE idea_id = ? ORDER BY sort_order, id",
+            (idea_id,),
+        ).fetchall()
+    return jsonify({"subtasks": [subtask_to_dict(r) for r in rows]})
+
+
+@app.post("/api/ideas/<int:idea_id>/subtasks")
+@admin_required
+def create_subtask(idea_id):
+    payload = request.get_json(silent=True) or {}
+    title = str(payload.get("title", "")).strip()
+    if not title:
+        return jsonify({"error": "Title is required"}), 400
+
+    ts = now_iso()
+    with get_conn() as conn:
+        # Verify idea exists
+        idea = conn.execute("SELECT id FROM ideas WHERE id = ?", (idea_id,)).fetchone()
+        if not idea:
+            return jsonify({"error": "Idea not found"}), 404
+
+        cursor = conn.execute(
+            """
+            INSERT INTO subtasks (idea_id, title, start_date, target_date, is_actual, sort_order, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                idea_id,
+                title,
+                str(payload.get("startDate", "")).strip() or None,
+                str(payload.get("targetDate", "")).strip() or None,
+                1 if payload.get("isActual") else 0,
+                int(payload.get("sortOrder", 0)),
+                ts,
+                ts,
+            ),
+        )
+        row = conn.execute("SELECT * FROM subtasks WHERE id = ?", (cursor.lastrowid,)).fetchone()
+    return jsonify({"subtask": subtask_to_dict(row)}), 201
+
+
+@app.patch("/api/subtasks/<int:subtask_id>")
+@admin_required
+def update_subtask(subtask_id):
+    payload = request.get_json(silent=True) or {}
+    updates = {}
+
+    if "title" in payload and isinstance(payload["title"], str):
+        t = payload["title"].strip()
+        if not t:
+            return jsonify({"error": "Title is required"}), 400
+        updates["title"] = t
+    if "startDate" in payload:
+        updates["start_date"] = str(payload["startDate"]).strip() or None
+    if "targetDate" in payload:
+        updates["target_date"] = str(payload["targetDate"]).strip() or None
+    if "isActual" in payload and isinstance(payload["isActual"], bool):
+        updates["is_actual"] = 1 if payload["isActual"] else 0
+    if "sortOrder" in payload:
+        updates["sort_order"] = int(payload["sortOrder"])
+
+    if not updates:
+        return jsonify({"error": "No valid fields"}), 400
+
+    updates["updated_at"] = now_iso()
+    set_clause = ", ".join(f"{c} = ?" for c in updates.keys())
+    values = list(updates.values()) + [subtask_id]
+
+    with get_conn() as conn:
+        cursor = conn.execute(f"UPDATE subtasks SET {set_clause} WHERE id = ?", values)
+        if cursor.rowcount == 0:
+            return jsonify({"error": "Subtask not found"}), 404
+        row = conn.execute("SELECT * FROM subtasks WHERE id = ?", (subtask_id,)).fetchone()
+    return jsonify({"subtask": subtask_to_dict(row)})
+
+
+@app.delete("/api/subtasks/<int:subtask_id>")
+@admin_required
+def delete_subtask(subtask_id):
+    with get_conn() as conn:
+        cursor = conn.execute("DELETE FROM subtasks WHERE id = ?", (subtask_id,))
+        if cursor.rowcount == 0:
+            return jsonify({"error": "Subtask not found"}), 404
+    return jsonify({"ok": True})
+
+
+@app.get("/api/ideas/<int:idea_id>/notes")
+@login_required
+def list_notes(idea_id):
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT id, content, author_email, created_at FROM idea_notes WHERE idea_id = ? ORDER BY created_at ASC",
+            (idea_id,),
+        ).fetchall()
+    return jsonify({"notes": [{"id": r["id"], "content": r["content"], "authorEmail": r["author_email"], "createdAt": r["created_at"]} for r in rows]})
+
+
+@app.post("/api/ideas/<int:idea_id>/notes")
+@login_required
+def create_note(idea_id):
+    payload = request.get_json(silent=True) or {}
+    content = str(payload.get("content", "")).strip()
+    if not content:
+        return jsonify({"error": "Content is required"}), 400
+    ts = now_iso()
+    with get_conn() as conn:
+        idea = conn.execute("SELECT id FROM ideas WHERE id = ?", (idea_id,)).fetchone()
+        if not idea:
+            return jsonify({"error": "Idea not found"}), 404
+        cursor = conn.execute(
+            "INSERT INTO idea_notes (idea_id, content, author_email, created_at) VALUES (?, ?, ?, ?)",
+            (idea_id, content, session.get("user_email"), ts),
+        )
+    return jsonify({"note": {"id": cursor.lastrowid, "content": content, "authorEmail": session.get("user_email"), "createdAt": ts}}), 201
+
+
+@app.get("/api/notes/bulk")
+@login_required
+def list_all_notes():
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT id, idea_id, content, author_email, created_at FROM idea_notes ORDER BY idea_id, created_at"
+        ).fetchall()
+    grouped = {}
+    for r in rows:
+        key = str(r["idea_id"])
+        if key not in grouped:
+            grouped[key] = []
+        grouped[key].append({"id": r["id"], "content": r["content"], "authorEmail": r["author_email"], "createdAt": r["created_at"]})
+    return jsonify({"notesByIdea": grouped})
 
 
 @app.get("/api/tags")

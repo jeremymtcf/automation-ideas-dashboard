@@ -31,8 +31,10 @@ async function handleCardClick(idea) {
   openLightbox(idea, { editable: true, onSave: patchIdea, onDelete: deleteIdea, milestones: [], allTags, loading: true });
   let ms = [];
   let subs = [];
+  let ideaNotes = [];
   try { const r = await fetch("/api/ideas/" + idea.id + "/milestones"); if (r.ok) ms = (await r.json()).milestones || []; } catch {}
   try { const r = await fetch("/api/ideas/" + idea.id + "/subtasks"); if (r.ok) subs = (await r.json()).subtasks || []; } catch {}
+  try { const r = await fetch("/api/ideas/" + idea.id + "/notes"); if (r.ok) ideaNotes = (await r.json()).notes || []; } catch {}
 
   async function onCreateSubtask(ideaId, data) {
     const r = await fetch("/api/ideas/" + ideaId + "/subtasks", {
@@ -45,19 +47,31 @@ async function handleCardClick(idea) {
     const r = await fetch("/api/subtasks/" + subId, { method: "DELETE" });
     if (r.ok) { handleCardClick(idea); }
   }
+  async function onCreateNote(ideaId, content) {
+    const r = await fetch("/api/ideas/" + ideaId + "/notes", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ content }),
+    });
+    if (r.ok) { handleCardClick(idea); }
+  }
 
-  openLightbox(idea, { editable: true, onSave: patchIdea, onDelete: deleteIdea, milestones: ms, allTags, subtasks: subs, onCreateSubtask, onDeleteSubtask });
+  openLightbox(idea, { editable: true, onSave: patchIdea, onDelete: deleteIdea, milestones: ms, allTags, subtasks: subs, onCreateSubtask, onDeleteSubtask, notes: ideaNotes, onCreateNote });
 }
 
 async function loadAllSubtasks() {
-  const map = {};
-  await Promise.all(ideas.map(async (idea) => {
-    try {
-      const r = await fetch("/api/ideas/" + idea.id + "/subtasks");
-      if (r.ok) map[idea.id] = (await r.json()).subtasks || [];
-    } catch {}
-  }));
-  return map;
+  try {
+    const r = await fetch("/api/subtasks/bulk");
+    if (r.ok) return (await r.json()).subtasksByIdea || {};
+  } catch {}
+  return {};
+}
+
+async function loadAllNotes() {
+  try {
+    const r = await fetch("/api/notes/bulk");
+    if (r.ok) return (await r.json()).notesByIdea || {};
+  } catch {}
+  return {};
 }
 
 async function refresh(fs) {
@@ -70,9 +84,9 @@ async function refresh(fs) {
 
   boardEl.classList.add("board-updating");
   if (currentFilter.viewMode === "timeline") {
-    const subs = await loadAllSubtasks();
+    const [subs, bulkNotes] = await Promise.all([loadAllSubtasks(), loadAllNotes()]);
     requestAnimationFrame(() => {
-      renderTimeline(boardEl, filtered, { onCardClick: handleCardClick, subtasksByIdea: subs });
+      renderTimeline(boardEl, filtered, { onCardClick: handleCardClick, subtasksByIdea: subs, notesByIdea: bulkNotes });
       requestAnimationFrame(() => boardEl.classList.remove("board-updating"));
     });
   } else {

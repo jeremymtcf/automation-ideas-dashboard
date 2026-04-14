@@ -687,7 +687,7 @@ export function renderBoard(container, ideas, {
 }
 
 // ── Timeline ─────────────────────────────────────────────
-export function renderTimeline(container, ideas, { onCardClick, subtasksByIdea = {} }) {
+export function renderTimeline(container, ideas, { onCardClick, subtasksByIdea = {}, notesByIdea = {} }) {
   container.textContent = "";
   container.className = "timeline-container";
 
@@ -860,7 +860,7 @@ export function renderTimeline(container, ideas, { onCardClick, subtasksByIdea =
   let rowIdx = 0;
 
   sorted.forEach((idea) => {
-    const subs = subtasksByIdea[idea.id] || [];
+    const subs = subtasksByIdea[idea.id] || subtasksByIdea[String(idea.id)] || [];
     const hasSubs = subs.length > 0;
     const color = STATUS_COLORS[idea.status] || "#6a6a68";
     const isActual = !!idea.isActual;
@@ -916,6 +916,20 @@ export function renderTimeline(container, ideas, { onCardClick, subtasksByIdea =
       dotEl.title = (idea.title || "Untitled") + " \u2014 Unscheduled (submitted " + formatDate(idea.createdAt) + ")";
       gridRow.appendChild(dotEl);
     }
+
+    // ── Note markers ──
+    const ideaNotes = notesByIdea[idea.id] || notesByIdea[String(idea.id)] || [];
+    ideaNotes.forEach((note) => {
+      const nd = new Date(note.createdAt);
+      if (isNaN(nd.getTime())) return;
+      const marker = document.createElement("div");
+      marker.className = "timeline-note-marker";
+      marker.style.left = dateToPx(nd) + "px";
+      const truncated = note.content.length > 60 ? note.content.slice(0, 60) + "\u2026" : note.content;
+      marker.title = truncated;
+      gridRow.appendChild(marker);
+    });
+
     inner.appendChild(gridRow);
     rowIdx++;
 
@@ -973,6 +987,7 @@ export function closeLightbox() {
 export function openLightbox(idea, {
   editable = false, onSave = null, onDelete = null, milestones = [], allTags = [], loading = false,
   subtasks = [], onCreateSubtask = null, onDeleteSubtask = null,
+  notes = [], onCreateNote = null,
 }) {
   closeLightbox();
 
@@ -988,6 +1003,16 @@ export function openLightbox(idea, {
   closeBtn.type = "button"; closeBtn.className = "lightbox-close"; closeBtn.textContent = "\u00d7";
   closeBtn.addEventListener("click", closeLightbox);
   panel.appendChild(closeBtn);
+
+  // Save button in header (wired up in edit form section)
+  let headerSaveBtn = null;
+  if (editable && onSave) {
+    headerSaveBtn = document.createElement("button");
+    headerSaveBtn.type = "button";
+    headerSaveBtn.className = "lightbox-save-header";
+    headerSaveBtn.textContent = "Save Changes";
+    panel.appendChild(headerSaveBtn);
+  }
 
   // Header
   const header = document.createElement("div");
@@ -1202,31 +1227,39 @@ export function openLightbox(idea, {
     const addForm = document.createElement("div");
     addForm.className = "lightbox-add-subtask";
 
+    // Row 1: Title
     const titleLbl = document.createElement("label");
     titleLbl.textContent = "Title";
+    titleLbl.className = "lightbox-add-subtask-full";
     const titleInp = document.createElement("input");
     titleInp.type = "text";
     titleInp.placeholder = "Subtask title";
     titleLbl.appendChild(titleInp);
+    addForm.appendChild(titleLbl);
 
+    // Row 2: Actual toggle
+    const actualLbl = document.createElement("label");
+    actualLbl.className = "lightbox-actual-toggle lightbox-add-subtask-full";
+    const actualCb = document.createElement("input");
+    actualCb.type = "checkbox";
+    actualLbl.appendChild(actualCb);
+    actualLbl.appendChild(document.createTextNode(" Actual (confirmed dates)"));
+    addForm.appendChild(actualLbl);
+
+    // Row 3: Dates + button
     const startLbl = document.createElement("label");
     startLbl.textContent = "Start";
     const startInp = document.createElement("input");
     startInp.type = "date";
     startLbl.appendChild(startInp);
+    addForm.appendChild(startLbl);
 
     const targetLbl = document.createElement("label");
     targetLbl.textContent = "Target";
     const targetInp = document.createElement("input");
     targetInp.type = "date";
     targetLbl.appendChild(targetInp);
-
-    const actualLbl = document.createElement("label");
-    actualLbl.className = "lightbox-actual-toggle";
-    const actualCb = document.createElement("input");
-    actualCb.type = "checkbox";
-    actualLbl.appendChild(actualCb);
-    actualLbl.appendChild(document.createTextNode("Actual"));
+    addForm.appendChild(targetLbl);
 
     const addBtn = document.createElement("button");
     addBtn.type = "button";
@@ -1241,14 +1274,70 @@ export function openLightbox(idea, {
         isActual: actualCb.checked,
       });
     });
-
-    addForm.appendChild(titleLbl);
-    addForm.appendChild(startLbl);
-    addForm.appendChild(targetLbl);
-    addForm.appendChild(actualLbl);
     addForm.appendChild(addBtn);
     subSec.appendChild(addForm);
     panel.appendChild(subSec);
+  }
+
+  // Notes
+  {
+    const noteSec = document.createElement("div");
+    noteSec.className = "lightbox-section";
+    const noteH = document.createElement("h4"); noteH.textContent = "Notes";
+    noteSec.appendChild(noteH);
+
+    const noteList = document.createElement("div");
+    noteList.className = "lightbox-notes-list";
+    (notes || []).forEach((n) => {
+      const entry = document.createElement("div");
+      entry.className = "lightbox-note-entry";
+      const noteMeta = document.createElement("div");
+      noteMeta.className = "lightbox-note-meta";
+      const author = document.createElement("span");
+      author.className = "lightbox-note-author";
+      author.textContent = n.authorEmail || "Unknown";
+      const date = document.createElement("span");
+      date.className = "lightbox-note-date";
+      date.textContent = formatDateTime(n.createdAt);
+      noteMeta.appendChild(author);
+      noteMeta.appendChild(date);
+      const content = document.createElement("p");
+      content.className = "lightbox-note-content";
+      content.textContent = n.content;
+      entry.appendChild(noteMeta);
+      entry.appendChild(content);
+      noteList.appendChild(entry);
+    });
+    if (!(notes || []).length) {
+      const empty = document.createElement("span");
+      empty.className = "lightbox-meta-value";
+      empty.textContent = "No notes yet";
+      noteList.appendChild(empty);
+    }
+    noteSec.appendChild(noteList);
+
+    if (editable && onCreateNote) {
+      const noteForm = document.createElement("div");
+      noteForm.className = "lightbox-note-form";
+      const ta = document.createElement("textarea");
+      ta.placeholder = "Add a note...";
+      ta.rows = 2;
+      noteForm.appendChild(ta);
+      const postBtn = document.createElement("button");
+      postBtn.type = "button";
+      postBtn.className = "mini-button";
+      postBtn.textContent = "Post";
+      postBtn.addEventListener("click", async () => {
+        const text = ta.value.trim();
+        if (!text) return;
+        postBtn.disabled = true;
+        postBtn.textContent = "Posting...";
+        await onCreateNote(idea.id, text);
+      });
+      noteForm.appendChild(postBtn);
+      noteSec.appendChild(noteForm);
+    }
+    panel.appendChild(noteSec);
   }
 
   // Tags
@@ -1341,9 +1430,12 @@ export function openLightbox(idea, {
     field(form, "Details", "details", "textarea", idea.details);
     field(form, "Impact", "impact", "textarea", idea.impact);
 
-    const saveBtn = document.createElement("button");
-    saveBtn.type = "submit"; saveBtn.className = "mini-button"; saveBtn.textContent = "Save Changes";
-    form.appendChild(saveBtn);
+    // Wire header save button to submit the form
+    if (headerSaveBtn) {
+      headerSaveBtn.addEventListener("click", () => {
+        form.requestSubmit();
+      });
+    }
     const saveStatus = document.createElement("p"); saveStatus.className = "form-status";
     form.appendChild(saveStatus);
 

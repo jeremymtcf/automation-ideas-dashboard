@@ -23,14 +23,19 @@ async function handleCardClick(idea) {
 }
 
 async function loadAllSubtasks() {
-  const map = {};
-  await Promise.all(ideas.map(async (idea) => {
-    try {
-      const r = await fetch("/api/ideas/" + idea.id + "/subtasks");
-      if (r.ok) map[idea.id] = (await r.json()).subtasks || [];
-    } catch {}
-  }));
-  return map;
+  try {
+    const r = await fetch("/api/subtasks/bulk");
+    if (r.ok) return (await r.json()).subtasksByIdea || {};
+  } catch {}
+  return {};
+}
+
+async function loadAllNotes() {
+  try {
+    const r = await fetch("/api/notes/bulk");
+    if (r.ok) return (await r.json()).notesByIdea || {};
+  } catch {}
+  return {};
 }
 
 async function refresh(filterState) {
@@ -44,9 +49,9 @@ async function refresh(filterState) {
 
   boardEl.classList.add("board-updating");
   if (currentFilter.viewMode === "timeline") {
-    const subs = await loadAllSubtasks();
+    const [subs, bulkNotes] = await Promise.all([loadAllSubtasks(), loadAllNotes()]);
     requestAnimationFrame(() => {
-      renderTimeline(boardEl, filtered, { onCardClick: handleCardClick, subtasksByIdea: subs });
+      renderTimeline(boardEl, filtered, { onCardClick: handleCardClick, subtasksByIdea: subs, notesByIdea: bulkNotes });
       requestAnimationFrame(() => boardEl.classList.remove("board-updating"));
     });
   } else {
