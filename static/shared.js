@@ -2,18 +2,15 @@
 
 // ── Status pipeline ──────────────────────────────────────
 export const STATUS_ORDER = [
-  "submitted", "in_discovery", "ideation", "planned",
-  "pending_approval", "started", "in_progress",
-  "in_testing", "completed", "abandoned",
+  "submitted", "ideation", "planned", "pending_approval",
+  "in_progress", "in_testing", "completed", "abandoned",
 ];
 
 export const STATUS_LABELS = {
   submitted: "Submitted",
-  in_discovery: "In Discovery",
   ideation: "Ideation",
   planned: "Planned",
   pending_approval: "Pending Approval",
-  started: "Started",
   in_progress: "In Progress",
   in_testing: "In Testing",
   completed: "Completed",
@@ -22,11 +19,9 @@ export const STATUS_LABELS = {
 
 export const STATUS_COLORS = {
   submitted: "#6a6a68",
-  in_discovery: "#4080ff",
   ideation: "#9870f0",
   planned: "#e8a42a",
   pending_approval: "#f0c040",
-  started: "#f07830",
   in_progress: "#ff8c42",
   in_testing: "#40c8c8",
   completed: "#38c87a",
@@ -639,6 +634,20 @@ export function renderBoard(container, ideas, {
 
     col.appendChild(heading);
     col.appendChild(list);
+
+    // Abandoned column starts collapsed in status view
+    if (groupBy === "status" && gk === "abandoned") {
+      col.classList.add("column-collapsed");
+      list.style.display = "none";
+      heading.style.cursor = "pointer";
+      heading.title = "Click to expand";
+      heading.addEventListener("click", () => {
+        const isCollapsed = col.classList.toggle("column-collapsed");
+        list.style.display = isCollapsed ? "none" : "";
+        heading.title = isCollapsed ? "Click to expand" : "Click to collapse";
+      });
+    }
+
     container.appendChild(col);
   });
 

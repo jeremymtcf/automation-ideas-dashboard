@@ -26,7 +26,10 @@ UPLOAD_DIR = BASE_DIR / "uploads"
 UPLOAD_DIR.mkdir(exist_ok=True)
 
 ALLOWED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
-STATUS_ORDER = ["submitted", "in_discovery", "ideation", "planned", "pending_approval", "started", "in_progress", "in_testing", "completed", "abandoned"]
+STATUS_ORDER = [
+    "submitted", "ideation", "planned", "pending_approval",
+    "in_progress", "in_testing", "completed", "abandoned",
+]
 USER_ROLES = {"admin", "viewer"}
 HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 
@@ -45,11 +48,9 @@ DEFAULT_CARD_STYLE_CONFIG = {
     },
     "statusColors": {
         "submitted": "#141720",
-        "in_discovery": "#0c1624",
         "ideation": "#1a1228",
         "planned": "#1c1c0a",
         "pending_approval": "#1e1a0e",
-        "started": "#1a1508",
         "in_progress": "#241508",
         "in_testing": "#0e1e1e",
         "completed": "#0c1e14",
@@ -233,9 +234,10 @@ def init_db():
             """
         )
 
-        conn.execute(
-            "UPDATE ideas SET status = 'in_discovery' WHERE status = 'triage'"
-        )
+        # Migrate legacy statuses
+        conn.execute("UPDATE ideas SET status = 'ideation' WHERE status = 'triage'")
+        conn.execute("UPDATE ideas SET status = 'ideation' WHERE status = 'in_discovery'")
+        conn.execute("UPDATE ideas SET status = 'in_progress' WHERE status = 'started'")
 
         conn.execute(
             """
