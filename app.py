@@ -27,8 +27,8 @@ UPLOAD_DIR.mkdir(exist_ok=True)
 
 ALLOWED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
 STATUS_ORDER = [
-    "submitted", "ideation", "planned", "pending_approval",
-    "in_progress", "in_testing", "completed", "abandoned",
+    "submitted", "ideation", "planned", "in_progress",
+    "pending_approval", "in_testing", "completed", "abandoned",
 ]
 USER_ROLES = {"admin", "viewer"}
 HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")

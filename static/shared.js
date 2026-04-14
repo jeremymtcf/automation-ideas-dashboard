@@ -2,8 +2,8 @@
 
 // ── Status pipeline ──────────────────────────────────────
 export const STATUS_ORDER = [
-  "submitted", "ideation", "planned", "pending_approval",
-  "in_progress", "in_testing", "completed", "abandoned",
+  "submitted", "ideation", "planned", "in_progress",
+  "pending_approval", "in_testing", "completed", "abandoned",
 ];
 
 export const STATUS_LABELS = {
@@ -632,20 +632,43 @@ export function renderBoard(container, ideas, {
       });
     }
 
-    col.appendChild(heading);
-    col.appendChild(list);
-
-    // Abandoned column starts collapsed in status view
+    // Abandoned column renders as a collapsible vertical tab
     if (groupBy === "status" && gk === "abandoned") {
-      col.classList.add("column-collapsed");
+      col.classList.add("column-abandoned", "column-collapsed");
+
+      // Vertical tab label (visible when collapsed)
+      const tabLabel = document.createElement("div");
+      tabLabel.className = "column-tab-label";
+      const tabText = document.createElement("span");
+      tabText.className = "column-tab-text";
+      tabText.textContent = "Abandoned";
+      const tabCount = document.createElement("span");
+      tabCount.className = "count";
+      tabCount.textContent = String(items.length);
+      tabLabel.appendChild(tabText);
+      tabLabel.appendChild(tabCount);
+
+      col.appendChild(tabLabel);
+      col.appendChild(heading);
+      col.appendChild(list);
+
+      // Initially hide content
+      heading.style.display = "none";
       list.style.display = "none";
-      heading.style.cursor = "pointer";
-      heading.title = "Click to expand";
-      heading.addEventListener("click", () => {
+
+      const toggle = () => {
         const isCollapsed = col.classList.toggle("column-collapsed");
+        heading.style.display = isCollapsed ? "none" : "";
         list.style.display = isCollapsed ? "none" : "";
-        heading.title = isCollapsed ? "Click to expand" : "Click to collapse";
-      });
+        tabLabel.style.display = isCollapsed ? "" : "none";
+      };
+
+      tabLabel.addEventListener("click", toggle);
+      heading.style.cursor = "pointer";
+      heading.addEventListener("click", toggle);
+    } else {
+      col.appendChild(heading);
+      col.appendChild(list);
     }
 
     container.appendChild(col);

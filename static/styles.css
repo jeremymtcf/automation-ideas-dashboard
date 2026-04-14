@@ -284,14 +284,57 @@ h3 { margin: 0; font-size: 13px; }
   box-shadow: inset 0 0 0 1px var(--accent-mid);
 }
 
-/* ── Collapsed column (Abandoned) ──────────────── */
-.column.column-collapsed {
-  min-height: unset;
-  grid-auto-columns: 60px;
+/* ── Abandoned column: vertical tab when collapsed ── */
+.column.column-abandoned {
+  transition: min-width 0.3s ease, padding 0.3s ease, min-height 0.3s ease;
 }
 
-.column.column-collapsed h3 {
-  margin-bottom: 0;
+.column.column-abandoned.column-collapsed {
+  min-width: 40px;
+  max-width: 40px;
+  min-height: 200px;
+  padding: 0;
+  cursor: pointer;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  position: relative;
+}
+
+.column.column-abandoned:not(.column-collapsed) {
+  min-width: 170px;
+}
+
+.column-tab-label {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 0;
+  width: 100%;
+  cursor: pointer;
+}
+
+.column-tab-text {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.10em;
+  text-transform: uppercase;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.column-tab-label:hover .column-tab-text {
+  color: var(--red);
+}
+
+.column-tab-label .count {
+  writing-mode: horizontal-tb;
+  transform: none;
 }
 
 /* ── Idea cards ─────────────────────────────────── */
@@ -300,6 +343,7 @@ h3 { margin: 0; font-size: 13px; }
   border-radius: var(--radius-sm);
   padding: 12px;
   min-width: 0;
+  overflow: hidden;
   cursor: grab;
   transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
   /* Background color applied via JS inline style */
@@ -344,6 +388,9 @@ h3 { margin: 0; font-size: 13px; }
   border-radius: 999px;
   padding: 2px 8px;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
   border: 1px solid transparent;
 }
 
@@ -385,6 +432,8 @@ h3 { margin: 0; font-size: 13px; }
   min-width: 0;
   overflow-wrap: break-word;
   word-break: break-word;
+  hyphens: auto;
+  -webkit-hyphens: auto;
 }
 
 .summary {
@@ -828,7 +877,7 @@ button:active {
 /* ── Collapsed cards ── */
 .idea-card-collapsed { cursor: pointer; }
 .summary-clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin: 4px 0 0; font-size: 12px; color: var(--muted); line-height: 1.45; }
-.card-meta-row { display: flex; align-items: center; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.card-meta-row { display: flex; align-items: center; gap: 6px; margin-top: 8px; flex-wrap: wrap; min-width: 0; overflow: hidden; }
 .card-date-hint { font-family: var(--font-mono); font-size: 10px; color: var(--muted); }
 
 /* ── Filter bar ── */
