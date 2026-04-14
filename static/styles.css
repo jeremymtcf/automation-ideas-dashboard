@@ -257,6 +257,10 @@ h3 { margin: 0; font-size: 13px; }
   justify-content: space-between;
   align-items: center;
   margin-bottom: 12px;
+  overflow-wrap: break-word;
+  word-break: break-word;
+  hyphens: auto;
+  -webkit-hyphens: auto;
 }
 
 .count {
@@ -439,7 +443,7 @@ h3 { margin: 0; font-size: 13px; }
 .summary {
   margin: 0;
   font-size: 13px;
-  color: var(--muted);
+  color: var(--text);
   line-height: 1.45;
 }
 
@@ -876,7 +880,7 @@ button:active {
 
 /* ── Collapsed cards ── */
 .idea-card-collapsed { cursor: pointer; }
-.summary-clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin: 4px 0 0; font-size: 12px; color: var(--muted); line-height: 1.45; }
+.summary-clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin: 4px 0 0; font-size: 12px; color: var(--text); line-height: 1.45; }
 .card-meta-row { display: flex; align-items: center; gap: 6px; margin-top: 8px; flex-wrap: wrap; min-width: 0; overflow: hidden; }
 .card-date-hint { font-family: var(--font-mono); font-size: 10px; color: var(--muted); }
 
