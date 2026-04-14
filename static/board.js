@@ -1,6 +1,6 @@
 import {
   applyFilters, createFilterBar, renderProgressBar,
-  renderBoard, openLightbox,
+  renderBoard, renderTimeline, openLightbox,
 } from "./shared.js";
 
 const filterBarEl = document.getElementById("filter-bar");
@@ -9,7 +9,17 @@ const boardEl = document.getElementById("board");
 
 let ideas = [];
 let allTags = [];
-let currentFilter = { groupBy: "status" };
+let currentFilter = { groupBy: "status", viewMode: "board" };
+
+async function handleCardClick(idea) {
+  openLightbox(idea, { editable: false, milestones: [], loading: true });
+  let milestones = [];
+  try {
+    const r = await fetch("/api/ideas/" + idea.id + "/milestones");
+    if (r.ok) milestones = (await r.json()).milestones || [];
+  } catch {}
+  openLightbox(idea, { editable: false, milestones });
+}
 
 function refresh(filterState) {
   currentFilter = filterState;
@@ -17,19 +27,15 @@ function refresh(filterState) {
   renderProgressBar(progressBarEl, filtered);
   boardEl.classList.add("board-updating");
   requestAnimationFrame(() => {
-    renderBoard(boardEl, filtered, {
-      groupBy: filterState.groupBy || "status",
-      editable: false,
-      onCardClick: async (idea) => {
-        openLightbox(idea, { editable: false, milestones: [], loading: true });
-        let milestones = [];
-        try {
-          const r = await fetch("/api/ideas/" + idea.id + "/milestones");
-          if (r.ok) milestones = (await r.json()).milestones || [];
-        } catch {}
-        openLightbox(idea, { editable: false, milestones });
-      },
-    });
+    if (filterState.viewMode === "timeline") {
+      renderTimeline(boardEl, filtered, { onCardClick: handleCardClick });
+    } else {
+      renderBoard(boardEl, filtered, {
+        groupBy: filterState.groupBy || "status",
+        editable: false,
+        onCardClick: handleCardClick,
+      });
+    }
     requestAnimationFrame(() => boardEl.classList.remove("board-updating"));
   });
 }

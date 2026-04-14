@@ -1,6 +1,6 @@
 import {
   applyFilters, createFilterBar, renderProgressBar,
-  renderBoard, openLightbox,
+  renderBoard, renderTimeline, openLightbox,
 } from "./shared.js";
 
 const filterBarEl = document.getElementById("filter-bar");
@@ -14,7 +14,14 @@ const cardStyleForm = document.getElementById("card-style-form");
 const styleStatus = document.getElementById("style-status");
 
 let ideas = [], users = [], allTags = [], savedFilters = [];
-let currentFilter = { groupBy: "status" };
+let currentFilter = { groupBy: "status", viewMode: "board" };
+
+async function handleCardClick(idea) {
+  openLightbox(idea, { editable: true, onSave: patchIdea, milestones: [], allTags, loading: true });
+  let ms = [];
+  try { const r = await fetch("/api/ideas/" + idea.id + "/milestones"); if (r.ok) ms = (await r.json()).milestones || []; } catch {}
+  openLightbox(idea, { editable: true, onSave: patchIdea, milestones: ms, allTags });
+}
 
 function refresh(fs) {
   currentFilter = fs;
@@ -22,16 +29,15 @@ function refresh(fs) {
   renderProgressBar(progressBarEl, filtered);
   boardEl.classList.add("board-updating");
   requestAnimationFrame(() => {
-    renderBoard(boardEl, filtered, {
-      groupBy: fs.groupBy || "status", editable: true,
-      onCardClick: async (idea) => {
-        openLightbox(idea, { editable: true, onSave: patchIdea, milestones: [], allTags, loading: true });
-        let ms = [];
-        try { const r = await fetch("/api/ideas/" + idea.id + "/milestones"); if (r.ok) ms = (await r.json()).milestones || []; } catch {}
-        openLightbox(idea, { editable: true, onSave: patchIdea, milestones: ms, allTags });
-      },
-      onStatusChange: async (id, status) => { if (await patchIdea(id, { status })) loadAuditLogs(); },
-    });
+    if (fs.viewMode === "timeline") {
+      renderTimeline(boardEl, filtered, { onCardClick: handleCardClick });
+    } else {
+      renderBoard(boardEl, filtered, {
+        groupBy: fs.groupBy || "status", editable: true,
+        onCardClick: handleCardClick,
+        onStatusChange: async (id, status) => { if (await patchIdea(id, { status })) loadAuditLogs(); },
+      });
+    }
     requestAnimationFrame(() => boardEl.classList.remove("board-updating"));
   });
 }

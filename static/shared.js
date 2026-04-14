@@ -150,7 +150,7 @@ export function createFilterBar(container, {
   const state = {
     search: "", status: [], priority: "all", effort: "all",
     category: "all", department: "all", assignee: "all",
-    tags: [], dateFrom: "", dateTo: "", groupBy: "status",
+    tags: [], dateFrom: "", dateTo: "", groupBy: "status", viewMode: "board",
   };
 
   function emit() { updateClearBtn(); onFilter(state); }
@@ -175,7 +175,32 @@ export function createFilterBar(container, {
   });
   groupBySelect.addEventListener("change", () => { state.groupBy = groupBySelect.value; emit(); });
 
+  // View mode toggle (Board / Timeline)
+  const viewToggle = document.createElement("div");
+  viewToggle.className = "view-toggle";
+  const boardBtn = document.createElement("button");
+  boardBtn.type = "button";
+  boardBtn.className = "view-toggle-btn view-toggle-active";
+  boardBtn.textContent = "Board";
+  const timelineBtn = document.createElement("button");
+  timelineBtn.type = "button";
+  timelineBtn.className = "view-toggle-btn";
+  timelineBtn.textContent = "Timeline";
+
+  function setViewMode(mode) {
+    state.viewMode = mode;
+    boardBtn.classList.toggle("view-toggle-active", mode === "board");
+    timelineBtn.classList.toggle("view-toggle-active", mode === "timeline");
+    groupBySelect.style.display = mode === "timeline" ? "none" : "";
+    emit();
+  }
+  boardBtn.addEventListener("click", () => setViewMode("board"));
+  timelineBtn.addEventListener("click", () => setViewMode("timeline"));
+  viewToggle.appendChild(boardBtn);
+  viewToggle.appendChild(timelineBtn);
+
   row1.appendChild(searchInput);
+  row1.appendChild(viewToggle);
   row1.appendChild(groupBySelect);
 
   if (onSaveFilter) {
@@ -625,6 +650,191 @@ export function renderBoard(container, ideas, {
     empty.appendChild(hint);
     container.appendChild(empty);
   }
+}
+
+// ── Timeline ─────────────────────────────────────────────
+export function renderTimeline(container, ideas, { onCardClick }) {
+  container.textContent = "";
+  container.className = "timeline-container";
+
+  if (ideas.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "board-empty-state";
+    const msg = document.createElement("p");
+    msg.textContent = "No ideas match your current filters.";
+    const hint = document.createElement("p");
+    hint.className = "board-empty-hint";
+    hint.textContent = "Try adjusting your filters or clearing them.";
+    empty.appendChild(msg);
+    empty.appendChild(hint);
+    container.appendChild(empty);
+    return;
+  }
+
+  // ── Calculate time range ──
+  const DAY_PX = 3;
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+
+  let rangeStartDate = new Date(today);
+  rangeStartDate.setMonth(rangeStartDate.getMonth() - 1);
+  let rangeEndDate = new Date(today);
+  rangeEndDate.setMonth(rangeEndDate.getMonth() + 6);
+
+  ideas.forEach((idea) => {
+    const created = idea.createdAt ? new Date(idea.createdAt) : null;
+    const start = idea.startDate ? new Date(idea.startDate) : null;
+    const target = idea.targetDate ? new Date(idea.targetDate) : null;
+    if (created && created < rangeStartDate) rangeStartDate = new Date(created);
+    if (start && start < rangeStartDate) rangeStartDate = new Date(start);
+    if (target && target > rangeEndDate) rangeEndDate = new Date(target);
+  });
+
+  // Snap rangeStart to 1st of month
+  rangeStartDate = new Date(rangeStartDate.getFullYear(), rangeStartDate.getMonth(), 1);
+  // Snap rangeEnd to end of month
+  rangeEndDate = new Date(rangeEndDate.getFullYear(), rangeEndDate.getMonth() + 1, 0);
+
+  const totalDays = Math.ceil((rangeEndDate - rangeStartDate) / (1000 * 60 * 60 * 24));
+  const totalWidth = totalDays * DAY_PX;
+
+  function dateToPx(d) {
+    const days = (d - rangeStartDate) / (1000 * 60 * 60 * 24);
+    return days * DAY_PX;
+  }
+
+  // ── Sort ideas: scheduled first by start_date, then unscheduled by created_at ──
+  const scheduled = ideas.filter((i) => i.startDate).sort((a, b) => new Date(a.startDate) - new Date(b.startDate));
+  const unscheduled = ideas.filter((i) => !i.startDate).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  const sorted = [...scheduled, ...unscheduled];
+
+  // ── Build wrapper ──
+  const wrapper = document.createElement("div");
+  wrapper.className = "timeline-wrapper";
+
+  // ── Left labels column ──
+  const labels = document.createElement("div");
+  labels.className = "timeline-labels";
+
+  // Header spacer
+  const labelHeader = document.createElement("div");
+  labelHeader.className = "timeline-label-row timeline-label-header";
+  labelHeader.textContent = "";
+  labels.appendChild(labelHeader);
+
+  sorted.forEach((idea) => {
+    const row = document.createElement("div");
+    row.className = "timeline-label-row";
+    row.addEventListener("click", () => { if (onCardClick) onCardClick(idea); });
+
+    const dot = document.createElement("span");
+    dot.className = "timeline-label-dot";
+    const priColor = {
+      critical: "#e05555", high: "#f07830", medium: "#38c87a", low: "#6a6a68",
+    };
+    dot.style.backgroundColor = priColor[normalize(idea.priority)] || "#6a6a68";
+
+    const title = document.createElement("span");
+    title.className = "timeline-label-title";
+    title.textContent = idea.title || "Untitled idea";
+    title.title = idea.title || "Untitled idea";
+
+    row.appendChild(dot);
+    row.appendChild(title);
+    labels.appendChild(row);
+  });
+
+  // ── Right scrollable area ──
+  const scroll = document.createElement("div");
+  scroll.className = "timeline-scroll";
+
+  const inner = document.createElement("div");
+  inner.className = "timeline-inner";
+  inner.style.width = totalWidth + "px";
+
+  // ── Month headers ──
+  const headerRow = document.createElement("div");
+  headerRow.className = "timeline-header-row";
+  headerRow.style.width = totalWidth + "px";
+
+  const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const cursor = new Date(rangeStartDate);
+  while (cursor <= rangeEndDate) {
+    const monthLabel = document.createElement("span");
+    monthLabel.className = "timeline-month";
+    monthLabel.style.left = dateToPx(cursor) + "px";
+    monthLabel.textContent = monthNames[cursor.getMonth()] + " " + cursor.getFullYear();
+    headerRow.appendChild(monthLabel);
+    cursor.setMonth(cursor.getMonth() + 1);
+  }
+  inner.appendChild(headerRow);
+
+  // ── Week grid lines ──
+  const weekCursor = new Date(rangeStartDate);
+  // Advance to first Monday
+  while (weekCursor.getDay() !== 1) weekCursor.setDate(weekCursor.getDate() + 1);
+  while (weekCursor <= rangeEndDate) {
+    const line = document.createElement("div");
+    line.className = "timeline-week-line";
+    line.style.left = dateToPx(weekCursor) + "px";
+    inner.appendChild(line);
+    weekCursor.setDate(weekCursor.getDate() + 7);
+  }
+
+  // ── Today marker ──
+  const todayLine = document.createElement("div");
+  todayLine.className = "timeline-today";
+  todayLine.style.left = dateToPx(today) + "px";
+  inner.appendChild(todayLine);
+
+  // ── Idea rows ──
+  sorted.forEach((idea, idx) => {
+    const row = document.createElement("div");
+    row.className = "timeline-row" + (idx % 2 === 0 ? " timeline-row-even" : "");
+    row.addEventListener("click", () => { if (onCardClick) onCardClick(idea); });
+
+    if (idea.startDate && idea.targetDate) {
+      const start = new Date(idea.startDate);
+      const end = new Date(idea.targetDate);
+      const bar = document.createElement("div");
+      bar.className = "timeline-bar";
+      bar.style.left = dateToPx(start) + "px";
+      bar.style.width = Math.max(6, dateToPx(end) - dateToPx(start)) + "px";
+      bar.style.backgroundColor = STATUS_COLORS[idea.status] || "#6a6a68";
+      bar.title = (idea.title || "Untitled") + " — " + (STATUS_LABELS[idea.status] || idea.status) + "\n" + formatDate(idea.startDate) + " → " + formatDate(idea.targetDate);
+      row.appendChild(bar);
+    } else if (idea.startDate) {
+      // Has start but no end — show a short bar
+      const start = new Date(idea.startDate);
+      const bar = document.createElement("div");
+      bar.className = "timeline-bar";
+      bar.style.left = dateToPx(start) + "px";
+      bar.style.width = "20px";
+      bar.style.backgroundColor = STATUS_COLORS[idea.status] || "#6a6a68";
+      bar.title = (idea.title || "Untitled") + " — started " + formatDate(idea.startDate);
+      row.appendChild(bar);
+    } else {
+      // No dates — show dot at created_at
+      const created = new Date(idea.createdAt);
+      const dot = document.createElement("div");
+      dot.className = "timeline-dot";
+      dot.style.left = dateToPx(created) + "px";
+      dot.title = (idea.title || "Untitled") + " — Unscheduled (submitted " + formatDate(idea.createdAt) + ")";
+      row.appendChild(dot);
+    }
+
+    inner.appendChild(row);
+  });
+
+  scroll.appendChild(inner);
+  wrapper.appendChild(labels);
+  wrapper.appendChild(scroll);
+  container.appendChild(wrapper);
+
+  // ── Auto-scroll to today at ~25% from left ──
+  const todayPx = dateToPx(today);
+  const viewportWidth = scroll.clientWidth;
+  scroll.scrollLeft = Math.max(0, todayPx - viewportWidth * 0.25);
 }
 
 // ── Lightbox ─────────────────────────────────────────────
