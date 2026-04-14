@@ -1451,3 +1451,195 @@ label { font-size: 14px; }
 [data-theme="light"] .timeline-dot {
   border-color: var(--surface-2);
 }
+
+/* ── Timeline dot-line-bar visualization ── */
+.timeline-bar-actual {
+  position: absolute;
+  top: 12px;
+  height: 12px;
+  border-radius: 6px;
+  pointer-events: auto;
+}
+
+.timeline-bar-planned {
+  position: absolute;
+  top: 17px;
+  height: 2px;
+  border-top: 2px dashed;
+  pointer-events: auto;
+}
+
+.timeline-dot-start,
+.timeline-dot-end {
+  position: absolute;
+  top: 13px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  margin-left: -5px;
+  z-index: 2;
+  pointer-events: auto;
+}
+
+.timeline-dot-actual {
+  /* solid filled */
+}
+
+.timeline-dot-planned {
+  background: var(--surface-2) !important;
+  border: 2px solid;
+}
+
+/* ── Subtask rows ── */
+.timeline-label-row.timeline-idea-row {
+  font-weight: 600;
+}
+
+.timeline-label-row.timeline-subtask-row {
+  padding-left: 36px;
+}
+
+.timeline-subtask-row .timeline-label-title {
+  font-size: 11px;
+  color: var(--text-2);
+}
+
+.timeline-row.timeline-subtask-grid-row {
+  background: rgba(255,255,255,0.01);
+}
+
+/* ── Collapse toggle ── */
+.timeline-collapse-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  font-size: 10px;
+  color: var(--muted);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 0.2s ease, color 0.15s;
+  user-select: none;
+}
+
+.timeline-collapse-toggle:hover {
+  color: var(--text-2);
+}
+
+.timeline-collapse-toggle.expanded {
+  transform: rotate(90deg);
+}
+
+/* ── Subtask section in lightbox ── */
+.lightbox-subtasks-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.lightbox-subtask-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.lightbox-subtask-item .lightbox-meta-label {
+  min-width: auto;
+}
+
+.lightbox-subtask-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lightbox-subtask-dates {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.lightbox-subtask-delete {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  margin: 0;
+  font-size: 14px;
+  background: none;
+  border: none;
+  color: var(--muted);
+  cursor: pointer;
+  border-radius: 4px;
+  text-transform: none;
+  letter-spacing: normal;
+  font-family: var(--font-body);
+  line-height: 1;
+}
+
+.lightbox-subtask-delete:hover {
+  color: var(--red);
+  background: var(--red-lo);
+  transform: none;
+}
+
+.lightbox-add-subtask {
+  display: grid;
+  grid-template-columns: 1fr auto auto auto auto;
+  gap: 6px;
+  align-items: end;
+}
+
+.lightbox-add-subtask input {
+  margin-top: 0;
+  font-size: 13px;
+  padding: 6px 8px;
+}
+
+.lightbox-add-subtask label {
+  margin-top: 0;
+  font-size: 9px;
+}
+
+.lightbox-add-subtask button {
+  margin-top: 0;
+  padding: 6px 12px;
+  font-size: 11px;
+  width: auto;
+  display: inline-block;
+}
+
+.lightbox-actual-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-2);
+  margin-top: 0;
+  text-transform: none;
+  letter-spacing: normal;
+  cursor: pointer;
+}
+
+.lightbox-actual-toggle input[type="checkbox"] {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  padding: 0;
+  display: inline-block;
+  accent-color: var(--accent);
+}

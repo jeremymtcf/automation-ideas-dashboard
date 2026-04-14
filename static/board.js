@@ -22,7 +22,18 @@ async function handleCardClick(idea) {
   openLightbox(idea, { editable: false, milestones });
 }
 
-function refresh(filterState) {
+async function loadAllSubtasks() {
+  const map = {};
+  await Promise.all(ideas.map(async (idea) => {
+    try {
+      const r = await fetch("/api/ideas/" + idea.id + "/subtasks");
+      if (r.ok) map[idea.id] = (await r.json()).subtasks || [];
+    } catch {}
+  }));
+  return map;
+}
+
+async function refresh(filterState) {
   if (filterState) currentFilter = filterState;
   const filtered = applyFilters(ideas, currentFilter);
   renderProgressBar(progressBarEl, filtered);
@@ -32,18 +43,22 @@ function refresh(filterState) {
   if (groupBy) groupBy.style.display = currentFilter.viewMode === "timeline" ? "none" : "";
 
   boardEl.classList.add("board-updating");
-  requestAnimationFrame(() => {
-    if (currentFilter.viewMode === "timeline") {
-      renderTimeline(boardEl, filtered, { onCardClick: handleCardClick });
-    } else {
+  if (currentFilter.viewMode === "timeline") {
+    const subs = await loadAllSubtasks();
+    requestAnimationFrame(() => {
+      renderTimeline(boardEl, filtered, { onCardClick: handleCardClick, subtasksByIdea: subs });
+      requestAnimationFrame(() => boardEl.classList.remove("board-updating"));
+    });
+  } else {
+    requestAnimationFrame(() => {
       renderBoard(boardEl, filtered, {
         groupBy: currentFilter.groupBy || "status",
         editable: false,
         onCardClick: handleCardClick,
       });
-    }
-    requestAnimationFrame(() => boardEl.classList.remove("board-updating"));
-  });
+      requestAnimationFrame(() => boardEl.classList.remove("board-updating"));
+    });
+  }
 }
 
 function handleViewSwitch(mode) {

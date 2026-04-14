@@ -687,7 +687,7 @@ export function renderBoard(container, ideas, {
 }
 
 // ── Timeline ─────────────────────────────────────────────
-export function renderTimeline(container, ideas, { onCardClick }) {
+export function renderTimeline(container, ideas, { onCardClick, subtasksByIdea = {} }) {
   container.textContent = "";
   container.className = "timeline-container";
 
@@ -709,16 +709,15 @@ export function renderTimeline(container, ideas, { onCardClick }) {
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
 
-  // The "viewport window" — 6 months that should fill visible width
   const viewStart = new Date(today);
   viewStart.setMonth(viewStart.getMonth() - 1);
   const viewEnd = new Date(today);
   viewEnd.setMonth(viewEnd.getMonth() + 5);
 
-  // Full data range — extends beyond viewport if data exists outside it
   let rangeStartDate = new Date(viewStart);
   let rangeEndDate = new Date(viewEnd);
 
+  // Extend range for all ideas and subtasks
   ideas.forEach((idea) => {
     const created = idea.createdAt ? new Date(idea.createdAt) : null;
     const start = idea.startDate ? new Date(idea.startDate) : null;
@@ -726,18 +725,19 @@ export function renderTimeline(container, ideas, { onCardClick }) {
     if (created && created < rangeStartDate) rangeStartDate = new Date(created);
     if (start && start < rangeStartDate) rangeStartDate = new Date(start);
     if (target && target > rangeEndDate) rangeEndDate = new Date(target);
+    (subtasksByIdea[idea.id] || []).forEach((sub) => {
+      const ss = sub.startDate ? new Date(sub.startDate) : null;
+      const st = sub.targetDate ? new Date(sub.targetDate) : null;
+      if (ss && ss < rangeStartDate) rangeStartDate = new Date(ss);
+      if (st && st > rangeEndDate) rangeEndDate = new Date(st);
+    });
   });
 
-  // Snap to month boundaries
   rangeStartDate = new Date(rangeStartDate.getFullYear(), rangeStartDate.getMonth(), 1);
   rangeEndDate = new Date(rangeEndDate.getFullYear(), rangeEndDate.getMonth() + 1, 0);
 
   const totalDays = Math.ceil((rangeEndDate - rangeStartDate) / (1000 * 60 * 60 * 24));
   const viewDays = Math.ceil((viewEnd - viewStart) / (1000 * 60 * 60 * 24));
-
-  // Scale: 6-month viewport fills the scroll area width
-  // We'll measure after DOM insertion, but set a minimum px/day
-  // Use container width minus label column (200px) as the viewport
   const scrollWidth = Math.max(container.clientWidth - 220, 600);
   const dayPx = Math.max(scrollWidth / viewDays, 2);
   const totalWidth = Math.ceil(totalDays * dayPx);
@@ -747,51 +747,77 @@ export function renderTimeline(container, ideas, { onCardClick }) {
     return days * dayPx;
   }
 
-  // ── Sort ideas: scheduled first by start_date, then unscheduled by created_at ──
+  // ── Sort ideas ──
   const scheduled = ideas.filter((i) => i.startDate).sort((a, b) => new Date(a.startDate) - new Date(b.startDate));
   const unscheduled = ideas.filter((i) => !i.startDate).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
   const sorted = [...scheduled, ...unscheduled];
+
+  // ── Helper: render dot-line visualization into a row ──
+  function renderDotLine(row, startDate, targetDate, isActual, color, titleText) {
+    if (startDate && targetDate) {
+      const s = new Date(startDate);
+      const e = new Date(targetDate);
+      const leftPx = dateToPx(s);
+      const widthPx = Math.max(6, dateToPx(e) - leftPx);
+
+      // Bar between dots
+      const bar = document.createElement("div");
+      bar.className = isActual ? "timeline-bar-actual" : "timeline-bar-planned";
+      bar.style.left = leftPx + "px";
+      bar.style.width = widthPx + "px";
+      if (isActual) {
+        bar.style.backgroundColor = color;
+        bar.style.opacity = "0.4";
+      } else {
+        bar.style.borderColor = color;
+      }
+      bar.title = titleText;
+      row.appendChild(bar);
+
+      // Start dot
+      const dotS = document.createElement("div");
+      dotS.className = "timeline-dot-start " + (isActual ? "timeline-dot-actual" : "timeline-dot-planned");
+      dotS.style.left = leftPx + "px";
+      dotS.style.backgroundColor = isActual ? color : "";
+      if (!isActual) dotS.style.borderColor = color;
+      row.appendChild(dotS);
+
+      // End dot
+      const dotE = document.createElement("div");
+      dotE.className = "timeline-dot-end " + (isActual ? "timeline-dot-actual" : "timeline-dot-planned");
+      dotE.style.left = (leftPx + widthPx) + "px";
+      dotE.style.backgroundColor = isActual ? color : "";
+      if (!isActual) dotE.style.borderColor = color;
+      row.appendChild(dotE);
+    } else if (startDate) {
+      const s = new Date(startDate);
+      const dotS = document.createElement("div");
+      dotS.className = "timeline-dot-start " + (isActual ? "timeline-dot-actual" : "timeline-dot-planned");
+      dotS.style.left = dateToPx(s) + "px";
+      dotS.style.backgroundColor = isActual ? color : "";
+      if (!isActual) dotS.style.borderColor = color;
+      dotS.title = titleText;
+      row.appendChild(dotS);
+    }
+  }
+
+  // ── Track collapsed state per idea ──
+  const collapsedState = {};
+  sorted.forEach((idea) => { collapsedState[idea.id] = true; /* collapsed by default */ });
 
   // ── Build wrapper ──
   const wrapper = document.createElement("div");
   wrapper.className = "timeline-wrapper";
 
-  // ── Left labels column ──
   const labels = document.createElement("div");
   labels.className = "timeline-labels";
-
-  // Header spacer
   const labelHeader = document.createElement("div");
   labelHeader.className = "timeline-label-row timeline-label-header";
   labelHeader.textContent = "";
   labels.appendChild(labelHeader);
 
-  sorted.forEach((idea) => {
-    const row = document.createElement("div");
-    row.className = "timeline-label-row";
-    row.addEventListener("click", () => { if (onCardClick) onCardClick(idea); });
-
-    const dot = document.createElement("span");
-    dot.className = "timeline-label-dot";
-    const priColor = {
-      critical: "#e05555", high: "#f07830", medium: "#38c87a", low: "#6a6a68",
-    };
-    dot.style.backgroundColor = priColor[normalize(idea.priority)] || "#6a6a68";
-
-    const title = document.createElement("span");
-    title.className = "timeline-label-title";
-    title.textContent = idea.title || "Untitled idea";
-    title.title = idea.title || "Untitled idea";
-
-    row.appendChild(dot);
-    row.appendChild(title);
-    labels.appendChild(row);
-  });
-
-  // ── Right scrollable area ──
   const scroll = document.createElement("div");
   scroll.className = "timeline-scroll";
-
   const inner = document.createElement("div");
   inner.className = "timeline-inner";
   inner.style.width = totalWidth + "px";
@@ -800,7 +826,6 @@ export function renderTimeline(container, ideas, { onCardClick }) {
   const headerRow = document.createElement("div");
   headerRow.className = "timeline-header-row";
   headerRow.style.width = totalWidth + "px";
-
   const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const cursor = new Date(rangeStartDate);
   while (cursor <= rangeEndDate) {
@@ -815,7 +840,6 @@ export function renderTimeline(container, ideas, { onCardClick }) {
 
   // ── Week grid lines ──
   const weekCursor = new Date(rangeStartDate);
-  // Advance to first Monday
   while (weekCursor.getDay() !== 1) weekCursor.setDate(weekCursor.getDate() + 1);
   while (weekCursor <= rangeEndDate) {
     const line = document.createElement("div");
@@ -831,43 +855,98 @@ export function renderTimeline(container, ideas, { onCardClick }) {
   todayLine.style.left = dateToPx(today) + "px";
   inner.appendChild(todayLine);
 
-  // ── Idea rows ──
-  sorted.forEach((idea, idx) => {
-    const row = document.createElement("div");
-    row.className = "timeline-row" + (idx % 2 === 0 ? " timeline-row-even" : "");
-    row.addEventListener("click", () => { if (onCardClick) onCardClick(idea); });
+  // ── Build rows ──
+  const priColor = { critical: "#e05555", high: "#f07830", medium: "#38c87a", low: "#6a6a68" };
+  let rowIdx = 0;
 
-    if (idea.startDate && idea.targetDate) {
-      const start = new Date(idea.startDate);
-      const end = new Date(idea.targetDate);
-      const bar = document.createElement("div");
-      bar.className = "timeline-bar";
-      bar.style.left = dateToPx(start) + "px";
-      bar.style.width = Math.max(6, dateToPx(end) - dateToPx(start)) + "px";
-      bar.style.backgroundColor = STATUS_COLORS[idea.status] || "#6a6a68";
-      bar.title = (idea.title || "Untitled") + " — " + (STATUS_LABELS[idea.status] || idea.status) + "\n" + formatDate(idea.startDate) + " → " + formatDate(idea.targetDate);
-      row.appendChild(bar);
-    } else if (idea.startDate) {
-      // Has start but no end — show a short bar
-      const start = new Date(idea.startDate);
-      const bar = document.createElement("div");
-      bar.className = "timeline-bar";
-      bar.style.left = dateToPx(start) + "px";
-      bar.style.width = "20px";
-      bar.style.backgroundColor = STATUS_COLORS[idea.status] || "#6a6a68";
-      bar.title = (idea.title || "Untitled") + " — started " + formatDate(idea.startDate);
-      row.appendChild(bar);
-    } else {
-      // No dates — show dot at created_at
-      const created = new Date(idea.createdAt);
-      const dot = document.createElement("div");
-      dot.className = "timeline-dot";
-      dot.style.left = dateToPx(created) + "px";
-      dot.title = (idea.title || "Untitled") + " — Unscheduled (submitted " + formatDate(idea.createdAt) + ")";
-      row.appendChild(dot);
+  sorted.forEach((idea) => {
+    const subs = subtasksByIdea[idea.id] || [];
+    const hasSubs = subs.length > 0;
+    const color = STATUS_COLORS[idea.status] || "#6a6a68";
+    const isActual = !!idea.isActual;
+
+    // ── Idea label row ──
+    const labelRow = document.createElement("div");
+    labelRow.className = "timeline-label-row timeline-idea-row";
+    labelRow.addEventListener("click", () => { if (onCardClick) onCardClick(idea); });
+
+    if (hasSubs) {
+      const toggle = document.createElement("span");
+      toggle.className = "timeline-collapse-toggle";
+      toggle.textContent = "\u25B6";
+      toggle.addEventListener("click", (e) => {
+        e.stopPropagation();
+        collapsedState[idea.id] = !collapsedState[idea.id];
+        toggle.classList.toggle("expanded", !collapsedState[idea.id]);
+        // Toggle visibility of subtask rows
+        const subLabels = labels.querySelectorAll("[data-parent-idea='" + idea.id + "']");
+        const subGrids = inner.querySelectorAll("[data-parent-idea='" + idea.id + "']");
+        subLabels.forEach((el) => { el.style.display = collapsedState[idea.id] ? "none" : ""; });
+        subGrids.forEach((el) => { el.style.display = collapsedState[idea.id] ? "none" : ""; });
+      });
+      labelRow.appendChild(toggle);
     }
 
-    inner.appendChild(row);
+    const dot = document.createElement("span");
+    dot.className = "timeline-label-dot";
+    dot.style.backgroundColor = priColor[normalize(idea.priority)] || "#6a6a68";
+    const title = document.createElement("span");
+    title.className = "timeline-label-title";
+    title.textContent = idea.title || "Untitled idea";
+    title.title = idea.title || "Untitled idea";
+    labelRow.appendChild(dot);
+    labelRow.appendChild(title);
+    labels.appendChild(labelRow);
+
+    // ── Idea grid row ──
+    const gridRow = document.createElement("div");
+    gridRow.className = "timeline-row" + (rowIdx % 2 === 0 ? " timeline-row-even" : "");
+    gridRow.addEventListener("click", () => { if (onCardClick) onCardClick(idea); });
+
+    if (idea.startDate) {
+      const tipParts = [(idea.title || "Untitled"), (isActual ? "Confirmed" : "Projected")];
+      if (idea.targetDate) tipParts.push(formatDate(idea.startDate) + " \u2192 " + formatDate(idea.targetDate));
+      else tipParts.push("started " + formatDate(idea.startDate));
+      renderDotLine(gridRow, idea.startDate, idea.targetDate, isActual, color, tipParts.join(" \u2014 "));
+    } else {
+      const created = new Date(idea.createdAt);
+      const dotEl = document.createElement("div");
+      dotEl.className = "timeline-dot";
+      dotEl.style.left = dateToPx(created) + "px";
+      dotEl.title = (idea.title || "Untitled") + " \u2014 Unscheduled (submitted " + formatDate(idea.createdAt) + ")";
+      gridRow.appendChild(dotEl);
+    }
+    inner.appendChild(gridRow);
+    rowIdx++;
+
+    // ── Subtask rows (hidden by default) ──
+    subs.forEach((sub) => {
+      const subLabelRow = document.createElement("div");
+      subLabelRow.className = "timeline-label-row timeline-subtask-row";
+      subLabelRow.dataset.parentIdea = String(idea.id);
+      subLabelRow.style.display = "none";
+      const subTitle = document.createElement("span");
+      subTitle.className = "timeline-label-title";
+      subTitle.textContent = sub.title || "Untitled subtask";
+      subTitle.title = sub.title || "Untitled subtask";
+      subLabelRow.appendChild(subTitle);
+      labels.appendChild(subLabelRow);
+
+      const subGridRow = document.createElement("div");
+      subGridRow.className = "timeline-row timeline-subtask-grid-row" + (rowIdx % 2 === 0 ? " timeline-row-even" : "");
+      subGridRow.dataset.parentIdea = String(idea.id);
+      subGridRow.style.display = "none";
+
+      const subIsActual = !!sub.isActual;
+      if (sub.startDate) {
+        const tipParts = [(sub.title || "Subtask"), (subIsActual ? "Confirmed" : "Projected")];
+        if (sub.targetDate) tipParts.push(formatDate(sub.startDate) + " \u2192 " + formatDate(sub.targetDate));
+        else tipParts.push("started " + formatDate(sub.startDate));
+        renderDotLine(subGridRow, sub.startDate, sub.targetDate, subIsActual, color, tipParts.join(" \u2014 "));
+      }
+      inner.appendChild(subGridRow);
+      rowIdx++;
+    });
   });
 
   scroll.appendChild(inner);
@@ -893,6 +972,7 @@ export function closeLightbox() {
 
 export function openLightbox(idea, {
   editable = false, onSave = null, onDelete = null, milestones = [], allTags = [], loading = false,
+  subtasks = [], onCreateSubtask = null, onDeleteSubtask = null,
 }) {
   closeLightbox();
 
@@ -992,6 +1072,25 @@ export function openLightbox(idea, {
       const val = document.createElement("span"); val.className = "lightbox-meta-value"; val.textContent = formatDate(idea.targetDate);
       row.appendChild(lbl); row.appendChild(val);
     }
+    // isActual toggle/label
+    if (editable && onSave) {
+      const actualLabel = document.createElement("label");
+      actualLabel.className = "lightbox-actual-toggle";
+      const actualCb = document.createElement("input");
+      actualCb.type = "checkbox";
+      actualCb.checked = !!idea.isActual;
+      actualCb.addEventListener("change", () => {
+        onSave(idea.id, { isActual: actualCb.checked });
+      });
+      actualLabel.appendChild(actualCb);
+      actualLabel.appendChild(document.createTextNode("Actual"));
+      row.appendChild(actualLabel);
+    } else {
+      const actualTag = document.createElement("span");
+      actualTag.className = "lightbox-meta-value";
+      actualTag.textContent = idea.isActual ? "Confirmed" : "Projected";
+      row.appendChild(actualTag);
+    }
     sec.appendChild(row);
 
     if (idea.startDate && idea.targetDate) {
@@ -1046,6 +1145,110 @@ export function openLightbox(idea, {
     });
     sec.appendChild(tl);
     panel.appendChild(sec);
+  }
+
+  // Subtasks
+  if (editable && onCreateSubtask && onDeleteSubtask) {
+    const subSec = document.createElement("div");
+    subSec.className = "lightbox-section";
+    const subH = document.createElement("h4"); subH.textContent = "Subtasks";
+    subSec.appendChild(subH);
+
+    const subList = document.createElement("div");
+    subList.className = "lightbox-subtasks-list";
+    (subtasks || []).forEach((sub) => {
+      const item = document.createElement("div");
+      item.className = "lightbox-subtask-item";
+
+      const subTitle = document.createElement("span");
+      subTitle.className = "lightbox-subtask-title";
+      subTitle.textContent = sub.title;
+
+      const subDates = document.createElement("span");
+      subDates.className = "lightbox-subtask-dates";
+      const dateParts = [];
+      if (sub.startDate) dateParts.push(formatDate(sub.startDate));
+      if (sub.targetDate) dateParts.push(formatDate(sub.targetDate));
+      subDates.textContent = dateParts.join(" \u2192 ");
+
+      const subActual = document.createElement("span");
+      subActual.className = "lightbox-meta-value";
+      subActual.textContent = sub.isActual ? "Confirmed" : "Projected";
+      subActual.style.fontSize = "10px";
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "lightbox-subtask-delete";
+      delBtn.textContent = "\u00d7";
+      delBtn.addEventListener("click", async () => {
+        await onDeleteSubtask(sub.id);
+      });
+
+      item.appendChild(subTitle);
+      item.appendChild(subDates);
+      item.appendChild(subActual);
+      item.appendChild(delBtn);
+      subList.appendChild(item);
+    });
+    if ((subtasks || []).length === 0) {
+      const empty = document.createElement("span");
+      empty.className = "lightbox-meta-value";
+      empty.textContent = "No subtasks yet";
+      subList.appendChild(empty);
+    }
+    subSec.appendChild(subList);
+
+    // Add subtask form
+    const addForm = document.createElement("div");
+    addForm.className = "lightbox-add-subtask";
+
+    const titleLbl = document.createElement("label");
+    titleLbl.textContent = "Title";
+    const titleInp = document.createElement("input");
+    titleInp.type = "text";
+    titleInp.placeholder = "Subtask title";
+    titleLbl.appendChild(titleInp);
+
+    const startLbl = document.createElement("label");
+    startLbl.textContent = "Start";
+    const startInp = document.createElement("input");
+    startInp.type = "date";
+    startLbl.appendChild(startInp);
+
+    const targetLbl = document.createElement("label");
+    targetLbl.textContent = "Target";
+    const targetInp = document.createElement("input");
+    targetInp.type = "date";
+    targetLbl.appendChild(targetInp);
+
+    const actualLbl = document.createElement("label");
+    actualLbl.className = "lightbox-actual-toggle";
+    const actualCb = document.createElement("input");
+    actualCb.type = "checkbox";
+    actualLbl.appendChild(actualCb);
+    actualLbl.appendChild(document.createTextNode("Actual"));
+
+    const addBtn = document.createElement("button");
+    addBtn.type = "button";
+    addBtn.textContent = "Add";
+    addBtn.addEventListener("click", async () => {
+      const t = titleInp.value.trim();
+      if (!t) return;
+      await onCreateSubtask(idea.id, {
+        title: t,
+        startDate: startInp.value || null,
+        targetDate: targetInp.value || null,
+        isActual: actualCb.checked,
+      });
+    });
+
+    addForm.appendChild(titleLbl);
+    addForm.appendChild(startLbl);
+    addForm.appendChild(targetLbl);
+    addForm.appendChild(actualLbl);
+    addForm.appendChild(addBtn);
+    subSec.appendChild(addForm);
+    panel.appendChild(subSec);
   }
 
   // Tags

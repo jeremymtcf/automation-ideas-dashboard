@@ -30,11 +30,37 @@ async function deleteIdea(id) {
 async function handleCardClick(idea) {
   openLightbox(idea, { editable: true, onSave: patchIdea, onDelete: deleteIdea, milestones: [], allTags, loading: true });
   let ms = [];
+  let subs = [];
   try { const r = await fetch("/api/ideas/" + idea.id + "/milestones"); if (r.ok) ms = (await r.json()).milestones || []; } catch {}
-  openLightbox(idea, { editable: true, onSave: patchIdea, onDelete: deleteIdea, milestones: ms, allTags });
+  try { const r = await fetch("/api/ideas/" + idea.id + "/subtasks"); if (r.ok) subs = (await r.json()).subtasks || []; } catch {}
+
+  async function onCreateSubtask(ideaId, data) {
+    const r = await fetch("/api/ideas/" + ideaId + "/subtasks", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title: data.title, start_date: data.startDate, target_date: data.targetDate, is_actual: data.isActual ? 1 : 0 }),
+    });
+    if (r.ok) { handleCardClick(idea); }
+  }
+  async function onDeleteSubtask(subId) {
+    const r = await fetch("/api/subtasks/" + subId, { method: "DELETE" });
+    if (r.ok) { handleCardClick(idea); }
+  }
+
+  openLightbox(idea, { editable: true, onSave: patchIdea, onDelete: deleteIdea, milestones: ms, allTags, subtasks: subs, onCreateSubtask, onDeleteSubtask });
 }
 
-function refresh(fs) {
+async function loadAllSubtasks() {
+  const map = {};
+  await Promise.all(ideas.map(async (idea) => {
+    try {
+      const r = await fetch("/api/ideas/" + idea.id + "/subtasks");
+      if (r.ok) map[idea.id] = (await r.json()).subtasks || [];
+    } catch {}
+  }));
+  return map;
+}
+
+async function refresh(fs) {
   if (fs) currentFilter = fs;
   const filtered = applyFilters(ideas, currentFilter);
   renderProgressBar(progressBarEl, filtered);
@@ -43,18 +69,22 @@ function refresh(fs) {
   if (groupBy) groupBy.style.display = currentFilter.viewMode === "timeline" ? "none" : "";
 
   boardEl.classList.add("board-updating");
-  requestAnimationFrame(() => {
-    if (currentFilter.viewMode === "timeline") {
-      renderTimeline(boardEl, filtered, { onCardClick: handleCardClick });
-    } else {
+  if (currentFilter.viewMode === "timeline") {
+    const subs = await loadAllSubtasks();
+    requestAnimationFrame(() => {
+      renderTimeline(boardEl, filtered, { onCardClick: handleCardClick, subtasksByIdea: subs });
+      requestAnimationFrame(() => boardEl.classList.remove("board-updating"));
+    });
+  } else {
+    requestAnimationFrame(() => {
       renderBoard(boardEl, filtered, {
         groupBy: currentFilter.groupBy || "status", editable: true,
         onCardClick: handleCardClick,
         onStatusChange: async (id, status) => { if (await patchIdea(id, { status })) loadAuditLogs(); },
       });
-    }
-    requestAnimationFrame(() => boardEl.classList.remove("board-updating"));
-  });
+      requestAnimationFrame(() => boardEl.classList.remove("board-updating"));
+    });
+  }
 }
 
 function handleViewSwitch(mode) {
