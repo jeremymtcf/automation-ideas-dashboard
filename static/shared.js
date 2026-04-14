@@ -514,16 +514,8 @@ export function createCollapsedCard(idea, { editable = false, onClick }) {
   if (editable) { card.draggable = true; card.dataset.id = String(idea.id); }
   else { card.classList.add("readonly-card"); }
 
-  const row1 = document.createElement("div");
-  row1.className = "card-head";
   const title = document.createElement("h3");
   title.textContent = idea.title || "Untitled idea";
-  const pri = document.createElement("span");
-  pri.className = "priority-pill";
-  pri.textContent = idea.priority || "Medium";
-  pri.dataset.priority = normalize(idea.priority || "medium");
-  row1.appendChild(title);
-  row1.appendChild(pri);
 
   const summary = document.createElement("p");
   summary.className = "summary summary-clamp";
@@ -531,6 +523,11 @@ export function createCollapsedCard(idea, { editable = false, onClick }) {
 
   const row3 = document.createElement("div");
   row3.className = "card-meta-row";
+  const pri = document.createElement("span");
+  pri.className = "priority-pill";
+  pri.textContent = idea.priority || "Medium";
+  pri.dataset.priority = normalize(idea.priority || "medium");
+  row3.appendChild(pri);
   const cat = document.createElement("span");
   cat.className = "category-pill";
   cat.textContent = idea.category || "Uncategorized";
@@ -546,7 +543,7 @@ export function createCollapsedCard(idea, { editable = false, onClick }) {
     row3.appendChild(hint);
   }
 
-  card.appendChild(row1);
+  card.appendChild(title);
   card.appendChild(summary);
   card.appendChild(row3);
   card.title = "Click to view details";
