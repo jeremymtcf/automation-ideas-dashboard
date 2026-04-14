@@ -1026,7 +1026,6 @@ def roadmap_feed():
 
 
 @app.get("/api/ideas/<int:idea_id>/milestones")
-@login_required
 def get_idea_milestones(idea_id):
     with get_conn() as conn:
         rows = conn.execute(
@@ -1066,7 +1065,6 @@ def subtask_to_dict(row):
 
 
 @app.get("/api/subtasks/bulk")
-@login_required
 def list_all_subtasks():
     with get_conn() as conn:
         rows = conn.execute(
@@ -1082,7 +1080,6 @@ def list_all_subtasks():
 
 
 @app.get("/api/ideas/<int:idea_id>/subtasks")
-@login_required
 def list_subtasks(idea_id):
     with get_conn() as conn:
         rows = conn.execute(
@@ -1173,7 +1170,6 @@ def delete_subtask(subtask_id):
 
 
 @app.get("/api/ideas/<int:idea_id>/notes")
-@login_required
 def list_notes(idea_id):
     with get_conn() as conn:
         rows = conn.execute(
@@ -1203,7 +1199,6 @@ def create_note(idea_id):
 
 
 @app.get("/api/notes/bulk")
-@login_required
 def list_all_notes():
     with get_conn() as conn:
         rows = conn.execute(
