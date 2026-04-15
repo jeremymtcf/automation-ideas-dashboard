@@ -759,6 +759,8 @@ export function renderTimeline(container, ideas, {
   // ── Helper: attach drag behavior to a dot ──
   function attachDrag(dot, bar, otherDot, isStartDot, itemId, isSubtask) {
     dot.classList.add("timeline-dot-draggable");
+    dot.addEventListener("click", (e) => { e.stopPropagation(); });
+    dot.addEventListener("dblclick", (e) => { e.stopPropagation(); });
     dot.addEventListener("mousedown", (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -985,7 +987,18 @@ export function renderTimeline(container, ideas, {
     // ── Idea grid row ──
     const gridRow = document.createElement("div");
     gridRow.className = "timeline-row" + (rowIdx % 2 === 0 ? " timeline-row-even" : "");
-    gridRow.addEventListener("click", () => { if (onCardClick) onCardClick(idea); });
+    // Use a delayed click so double-click can cancel it
+    let clickTimer = null;
+    gridRow.addEventListener("click", (e) => {
+      if (e.target.closest(".timeline-dot-start, .timeline-dot-end, .timeline-dot-draggable")) return;
+      if (editable) {
+        // Delay to allow dblclick to fire
+        if (clickTimer) clearTimeout(clickTimer);
+        clickTimer = setTimeout(() => { if (onCardClick) onCardClick(idea); }, 250);
+      } else {
+        if (onCardClick) onCardClick(idea);
+      }
+    });
 
     if (idea.startDate) {
       const tipParts = [(idea.title || "Untitled"), (isActual ? "Confirmed" : "Projected")];
@@ -1006,6 +1019,7 @@ export function renderTimeline(container, ideas, {
       gridRow.addEventListener("dblclick", (e) => {
         e.preventDefault();
         e.stopPropagation();
+        if (clickTimer) { clearTimeout(clickTimer); clickTimer = null; }
         const rect = inner.getBoundingClientRect();
         const xInTimeline = e.clientX - rect.left + scroll.scrollLeft;
         const days = xInTimeline / dayPx;
