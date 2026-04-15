@@ -428,10 +428,10 @@ h3 { margin: 0; font-size: 13px; }
 
 /* ── Card body ──────────────────────────────────── */
 .idea-card h3 {
-  font-family: var(--font-head);
+  font-family: var(--font-body);
   font-size: 14px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
+  font-weight: 600;
+  letter-spacing: 0;
   margin: 0 0 5px;
   color: var(--text);
   min-width: 0;
@@ -1455,9 +1455,9 @@ label { font-size: 14px; }
 /* ── Timeline dot-line-bar visualization ── */
 .timeline-bar-actual {
   position: absolute;
-  top: 12px;
-  height: 12px;
-  border-radius: 6px;
+  top: 14px;
+  height: 7px;
+  border-radius: 4px;
   background: var(--accent);
   pointer-events: auto;
 }
@@ -1470,12 +1470,15 @@ label { font-size: 14px; }
   pointer-events: auto;
 }
 
+.timeline-dot-start { margin-left: -5px; }
+.timeline-dot-end { margin-left: -6px; }
+
 .timeline-dot-start,
 .timeline-dot-end {
   position: absolute;
-  top: 13px;
-  width: 10px;
-  height: 10px;
+  top: 12px;
+  width: 11px;
+  height: 11px;
   border-radius: 50%;
   margin-left: -5px;
   z-index: 2;
