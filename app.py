@@ -275,6 +275,11 @@ def init_db():
             """
         )
 
+        # Ensure pinned_date column on idea_notes
+        note_cols = {row["name"] for row in conn.execute("PRAGMA table_info(idea_notes)").fetchall()}
+        if "pinned_date" not in note_cols:
+            conn.execute("ALTER TABLE idea_notes ADD COLUMN pinned_date TEXT")
+
         # Migrate legacy statuses
         conn.execute("UPDATE ideas SET status = 'ideation' WHERE status = 'triage'")
         conn.execute("UPDATE ideas SET status = 'ideation' WHERE status = 'in_discovery'")
@@ -1176,14 +1181,24 @@ def delete_subtask(subtask_id):
     return jsonify({"ok": True})
 
 
+def note_to_dict(r):
+    return {
+        "id": r["id"],
+        "content": r["content"],
+        "authorEmail": r["author_email"],
+        "pinnedDate": r["pinned_date"],
+        "createdAt": r["created_at"],
+    }
+
+
 @app.get("/api/ideas/<int:idea_id>/notes")
 def list_notes(idea_id):
     with get_conn() as conn:
         rows = conn.execute(
-            "SELECT id, content, author_email, created_at FROM idea_notes WHERE idea_id = ? ORDER BY created_at ASC",
+            "SELECT id, content, author_email, pinned_date, created_at FROM idea_notes WHERE idea_id = ? ORDER BY COALESCE(pinned_date, created_at) ASC",
             (idea_id,),
         ).fetchall()
-    return jsonify({"notes": [{"id": r["id"], "content": r["content"], "authorEmail": r["author_email"], "createdAt": r["created_at"]} for r in rows]})
+    return jsonify({"notes": [note_to_dict(r) for r in rows]})
 
 
 @app.post("/api/ideas/<int:idea_id>/notes")
@@ -1198,25 +1213,48 @@ def create_note(idea_id):
         idea = conn.execute("SELECT id FROM ideas WHERE id = ?", (idea_id,)).fetchone()
         if not idea:
             return jsonify({"error": "Idea not found"}), 404
+        pinned = str(payload.get("pinnedDate", "")).strip() or None
         cursor = conn.execute(
-            "INSERT INTO idea_notes (idea_id, content, author_email, created_at) VALUES (?, ?, ?, ?)",
-            (idea_id, content, session.get("user_email"), ts),
+            "INSERT INTO idea_notes (idea_id, content, author_email, pinned_date, created_at) VALUES (?, ?, ?, ?, ?)",
+            (idea_id, content, session.get("user_email"), pinned, ts),
         )
-    return jsonify({"note": {"id": cursor.lastrowid, "content": content, "authorEmail": session.get("user_email"), "createdAt": ts}}), 201
+    return jsonify({"note": {"id": cursor.lastrowid, "content": content, "authorEmail": session.get("user_email"), "pinnedDate": pinned, "createdAt": ts}}), 201
+
+
+@app.patch("/api/notes/<int:note_id>")
+@admin_required
+def update_note(note_id):
+    payload = request.get_json(silent=True) or {}
+    updates = {}
+    if "pinnedDate" in payload:
+        updates["pinned_date"] = str(payload["pinnedDate"]).strip() or None
+    if "content" in payload and isinstance(payload["content"], str):
+        c = payload["content"].strip()
+        if c:
+            updates["content"] = c
+    if not updates:
+        return jsonify({"error": "No valid fields"}), 400
+    set_clause = ", ".join(f"{c} = ?" for c in updates.keys())
+    values = list(updates.values()) + [note_id]
+    with get_conn() as conn:
+        cursor = conn.execute(f"UPDATE idea_notes SET {set_clause} WHERE id = ?", values)
+        if cursor.rowcount == 0:
+            return jsonify({"error": "Note not found"}), 404
+    return jsonify({"ok": True})
 
 
 @app.get("/api/notes/bulk")
 def list_all_notes():
     with get_conn() as conn:
         rows = conn.execute(
-            "SELECT id, idea_id, content, author_email, created_at FROM idea_notes ORDER BY idea_id, created_at"
+            "SELECT id, idea_id, content, author_email, pinned_date, created_at FROM idea_notes ORDER BY idea_id, COALESCE(pinned_date, created_at)"
         ).fetchall()
     grouped = {}
     for r in rows:
         key = str(r["idea_id"])
         if key not in grouped:
             grouped[key] = []
-        grouped[key].append({"id": r["id"], "content": r["content"], "authorEmail": r["author_email"], "createdAt": r["created_at"]})
+        grouped[key].append(note_to_dict(r))
     return jsonify({"notesByIdea": grouped})
 
 

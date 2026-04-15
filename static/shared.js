@@ -1010,8 +1010,45 @@ export function renderTimeline(container, ideas, {
       const dotEl = document.createElement("div");
       dotEl.className = "timeline-dot";
       dotEl.style.left = dateToPx(created) + "px";
-      dotEl.title = (idea.title || "Untitled") + " \u2014 Unscheduled (submitted " + formatDate(idea.createdAt) + ")";
+      dotEl.title = (idea.title || "Untitled") + " \u2014 Unscheduled — drag to set start date";
       gridRow.appendChild(dotEl);
+
+      // Make unscheduled dots draggable to assign a start date
+      if (editable && onUpdateDate) {
+        dotEl.classList.add("timeline-dot-draggable");
+        dotEl.addEventListener("click", (e) => { e.stopPropagation(); });
+        dotEl.addEventListener("dblclick", (e) => { e.stopPropagation(); });
+        dotEl.addEventListener("mousedown", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const startX = e.clientX;
+          const origLeft = parseFloat(dotEl.style.left);
+          const popup = document.createElement("div");
+          popup.className = "timeline-drag-popup";
+          document.body.appendChild(popup);
+
+          function onMove(ev) {
+            const newLeft = Math.max(0, origLeft + ev.clientX - startX);
+            dotEl.style.left = newLeft + "px";
+            const days = newLeft / dayPx;
+            const newDate = new Date(rangeStartDate.getTime() + days * 86400000);
+            popup.textContent = newDate.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+            popup.style.left = ev.clientX + "px";
+            popup.style.top = (ev.clientY - 30) + "px";
+          }
+          function onUp() {
+            document.removeEventListener("mousemove", onMove);
+            document.removeEventListener("mouseup", onUp);
+            popup.remove();
+            const finalLeft = parseFloat(dotEl.style.left);
+            const days = finalLeft / dayPx;
+            const newDate = new Date(rangeStartDate.getTime() + days * 86400000);
+            onUpdateDate(idea.id, { startDate: newDate.toISOString().slice(0, 10) }, false);
+          }
+          document.addEventListener("mousemove", onMove);
+          document.addEventListener("mouseup", onUp);
+        });
+      }
     }
 
     // ── Double-click to create note/subtask ──
@@ -1032,7 +1069,7 @@ export function renderTimeline(container, ideas, {
     // ── Note markers ──
     const ideaNotes = notesByIdea[idea.id] || notesByIdea[String(idea.id)] || [];
     ideaNotes.forEach((note) => {
-      const nd = new Date(note.createdAt);
+      const nd = new Date(note.pinnedDate || note.createdAt);
       if (isNaN(nd.getTime())) return;
       const marker = document.createElement("div");
       marker.className = "timeline-note-marker";
@@ -1040,6 +1077,49 @@ export function renderTimeline(container, ideas, {
       const truncated = note.content.length > 60 ? note.content.slice(0, 60) + "\u2026" : note.content;
       marker.title = truncated;
       gridRow.appendChild(marker);
+
+      // Make note markers draggable
+      if (editable && onUpdateDate) {
+        marker.classList.add("timeline-dot-draggable");
+        marker.style.cursor = "ew-resize";
+        marker.addEventListener("click", (e) => { e.stopPropagation(); });
+        marker.addEventListener("dblclick", (e) => { e.stopPropagation(); });
+        marker.addEventListener("mousedown", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const startX = e.clientX;
+          const origLeft = parseFloat(marker.style.left);
+          const popup = document.createElement("div");
+          popup.className = "timeline-drag-popup";
+          document.body.appendChild(popup);
+
+          function onMove(ev) {
+            const newLeft = Math.max(0, origLeft + ev.clientX - startX);
+            marker.style.left = newLeft + "px";
+            const days = newLeft / dayPx;
+            const newDate = new Date(rangeStartDate.getTime() + days * 86400000);
+            popup.textContent = newDate.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+            popup.style.left = ev.clientX + "px";
+            popup.style.top = (ev.clientY - 30) + "px";
+          }
+          function onUp() {
+            document.removeEventListener("mousemove", onMove);
+            document.removeEventListener("mouseup", onUp);
+            popup.remove();
+            const finalLeft = parseFloat(marker.style.left);
+            const days = finalLeft / dayPx;
+            const newDate = new Date(rangeStartDate.getTime() + days * 86400000);
+            // PATCH the note's pinned_date
+            fetch("/api/notes/" + note.id, {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ pinnedDate: newDate.toISOString().slice(0, 10) }),
+            }).then(() => { /* marker already visually moved */ });
+          }
+          document.addEventListener("mousemove", onMove);
+          document.addEventListener("mouseup", onUp);
+        });
+      }
     });
 
     inner.appendChild(gridRow);
