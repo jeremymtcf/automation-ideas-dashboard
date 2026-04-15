@@ -1458,14 +1458,15 @@ label { font-size: 14px; }
   top: 12px;
   height: 12px;
   border-radius: 6px;
+  background: var(--accent);
   pointer-events: auto;
 }
 
 .timeline-bar-planned {
   position: absolute;
   top: 17px;
-  height: 2px;
-  border-top: 2px dashed;
+  height: 0;
+  border-top: 2px dashed var(--muted);
   pointer-events: auto;
 }
 
@@ -1482,7 +1483,8 @@ label { font-size: 14px; }
 }
 
 .timeline-dot-actual {
-  /* solid filled */
+  background: var(--accent);
+  /* overridden by inline style with status color */
 }
 
 .timeline-dot-planned {

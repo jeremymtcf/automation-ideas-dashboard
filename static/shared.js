@@ -767,9 +767,9 @@ export function renderTimeline(container, ideas, { onCardClick, subtasksByIdea =
       bar.style.width = widthPx + "px";
       if (isActual) {
         bar.style.backgroundColor = color;
-        bar.style.opacity = "0.4";
+        bar.style.opacity = "0.7";
       } else {
-        bar.style.borderColor = color;
+        bar.style.borderTopColor = color;
       }
       bar.title = titleText;
       row.appendChild(bar);
