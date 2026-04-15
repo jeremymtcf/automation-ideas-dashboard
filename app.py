@@ -62,6 +62,13 @@ app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 20 * 1024 * 1024
 app.config["SECRET_KEY"] = os.getenv("TCF_DASHBOARD_SECRET_KEY", "dev-change-me")
 
+# Support reverse proxy prefix (e.g., nginx serving under /automation-ideas/)
+try:
+    from werkzeug.middleware.proxy_fix import ProxyFix
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_prefix=1)
+except ImportError:
+    pass
+
 ADMIN_EMAIL = os.getenv("TCF_ADMIN_EMAIL", "admin@tcf.local").strip().lower()
 ADMIN_PASSWORD = os.getenv("TCF_ADMIN_PASSWORD", "change-this-admin-password")
 
@@ -1304,6 +1311,7 @@ def delete_filter(filter_id):
 
 if __name__ == "__main__":
     init_db()
-    app.run(debug=True, host="0.0.0.0", port=5066)
+    port = int(os.getenv("TCF_DASHBOARD_PORT", "5066"))
+    app.run(debug=True, host="0.0.0.0", port=port)
 else:
     init_db()
