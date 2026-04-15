@@ -38,6 +38,14 @@ async function loadAllNotes() {
   return {};
 }
 
+async function loadDependencies() {
+  try {
+    const r = await fetch("/api/dependencies/bulk");
+    if (r.ok) return (await r.json()).dependencies || [];
+  } catch {}
+  return [];
+}
+
 async function refresh(filterState) {
   if (filterState) currentFilter = filterState;
   const filtered = applyFilters(ideas, currentFilter);
@@ -49,9 +57,9 @@ async function refresh(filterState) {
 
   boardEl.classList.add("board-updating");
   if (currentFilter.viewMode === "timeline") {
-    const [subs, bulkNotes] = await Promise.all([loadAllSubtasks(), loadAllNotes()]);
+    const [subs, bulkNotes, deps] = await Promise.all([loadAllSubtasks(), loadAllNotes(), loadDependencies()]);
     requestAnimationFrame(() => {
-      renderTimeline(boardEl, filtered, { onCardClick: handleCardClick, subtasksByIdea: subs, notesByIdea: bulkNotes });
+      renderTimeline(boardEl, filtered, { onCardClick: handleCardClick, subtasksByIdea: subs, notesByIdea: bulkNotes, dependencies: deps });
       requestAnimationFrame(() => boardEl.classList.remove("board-updating"));
     });
   } else {

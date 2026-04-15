@@ -310,6 +310,19 @@ def init_db():
             """
         )
 
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS subtask_dependencies (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                from_subtask_id INTEGER NOT NULL,
+                to_subtask_id INTEGER NOT NULL,
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (from_subtask_id) REFERENCES subtasks(id) ON DELETE CASCADE,
+                FOREIGN KEY (to_subtask_id) REFERENCES subtasks(id) ON DELETE CASCADE
+            )
+            """
+        )
+
         existing_admin = conn.execute(
             "SELECT id FROM users WHERE email = ?",
             (ADMIN_EMAIL,),
@@ -1256,6 +1269,42 @@ def list_all_notes():
             grouped[key] = []
         grouped[key].append(note_to_dict(r))
     return jsonify({"notesByIdea": grouped})
+
+
+@app.get("/api/dependencies/bulk")
+def list_all_dependencies():
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT id, from_subtask_id, to_subtask_id FROM subtask_dependencies"
+        ).fetchall()
+    return jsonify({"dependencies": [{"id": r["id"], "fromSubtaskId": r["from_subtask_id"], "toSubtaskId": r["to_subtask_id"]} for r in rows]})
+
+
+@app.post("/api/dependencies")
+@admin_required
+def create_dependency():
+    payload = request.get_json(silent=True) or {}
+    from_id = payload.get("fromSubtaskId")
+    to_id = payload.get("toSubtaskId")
+    if not from_id or not to_id:
+        return jsonify({"error": "fromSubtaskId and toSubtaskId required"}), 400
+    ts = now_iso()
+    with get_conn() as conn:
+        cursor = conn.execute(
+            "INSERT INTO subtask_dependencies (from_subtask_id, to_subtask_id, created_at) VALUES (?, ?, ?)",
+            (from_id, to_id, ts),
+        )
+    return jsonify({"dependency": {"id": cursor.lastrowid, "fromSubtaskId": from_id, "toSubtaskId": to_id}}), 201
+
+
+@app.delete("/api/dependencies/<int:dep_id>")
+@admin_required
+def delete_dependency(dep_id):
+    with get_conn() as conn:
+        cursor = conn.execute("DELETE FROM subtask_dependencies WHERE id = ?", (dep_id,))
+        if cursor.rowcount == 0:
+            return jsonify({"error": "Not found"}), 404
+    return jsonify({"ok": True})
 
 
 @app.get("/api/tags")

@@ -74,6 +74,14 @@ async function loadAllNotes() {
   return {};
 }
 
+async function loadDependencies() {
+  try {
+    const r = await fetch("/api/dependencies/bulk");
+    if (r.ok) return (await r.json()).dependencies || [];
+  } catch {}
+  return [];
+}
+
 async function refresh(fs) {
   if (fs) currentFilter = fs;
   const filtered = applyFilters(ideas, currentFilter);
@@ -84,11 +92,20 @@ async function refresh(fs) {
 
   boardEl.classList.add("board-updating");
   if (currentFilter.viewMode === "timeline") {
-    const [subs, bulkNotes] = await Promise.all([loadAllSubtasks(), loadAllNotes()]);
+    const [subs, bulkNotes, deps] = await Promise.all([loadAllSubtasks(), loadAllNotes(), loadDependencies()]);
     requestAnimationFrame(() => {
       renderTimeline(boardEl, filtered, {
         onCardClick: handleCardClick, subtasksByIdea: subs, notesByIdea: bulkNotes,
         editable: true,
+        dependencies: deps,
+        onCreateDependency: async (fromId, toId) => {
+          await fetch("/api/dependencies", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ fromSubtaskId: fromId, toSubtaskId: toId }),
+          });
+          refresh();
+        },
         onUpdateDate: async (id, dates, isSubtask) => {
           if (isSubtask) {
             await fetch("/api/subtasks/" + id, {

@@ -691,6 +691,7 @@ export function renderBoard(container, ideas, {
 export function renderTimeline(container, ideas, {
   onCardClick, subtasksByIdea = {}, notesByIdea = {},
   editable = false, onUpdateDate = null, onCreateAtDate = null,
+  dependencies = [], onCreateDependency = null,
 }) {
   container.textContent = "";
   container.className = "timeline-container";
@@ -943,6 +944,7 @@ export function renderTimeline(container, ideas, {
 
   // ── Build rows ──
   const priColor = { critical: "#e05555", high: "#f07830", medium: "#38c87a", low: "#6a6a68" };
+  const subtaskPositions = {};
   let rowIdx = 0;
 
   sorted.forEach((idea) => {
@@ -1141,6 +1143,7 @@ export function renderTimeline(container, ideas, {
       const subGridRow = document.createElement("div");
       subGridRow.className = "timeline-row timeline-subtask-grid-row" + (rowIdx % 2 === 0 ? " timeline-row-even" : "");
       subGridRow.dataset.parentIdea = String(idea.id);
+      subGridRow.dataset.subtaskId = String(sub.id);
       subGridRow.style.display = "none";
 
       const subIsActual = !!sub.isActual;
@@ -1150,10 +1153,113 @@ export function renderTimeline(container, ideas, {
         else tipParts.push("started " + formatDate(sub.startDate));
         renderDotLine(subGridRow, sub.startDate, sub.targetDate, subIsActual, color, tipParts.join(" \u2014 "), sub.id, true);
       }
+
+      // Track subtask positions for dependency lines
+      if (sub.startDate && sub.targetDate) {
+        subtaskPositions[sub.id] = {
+          startX: dateToPx(new Date(sub.startDate)),
+          endX: dateToPx(new Date(sub.targetDate)),
+          y: rowIdx * 36 + 18 + 28,
+        };
+      } else if (sub.startDate) {
+        subtaskPositions[sub.id] = {
+          startX: dateToPx(new Date(sub.startDate)),
+          endX: dateToPx(new Date(sub.startDate)),
+          y: rowIdx * 36 + 18 + 28,
+        };
+      }
+
+      // Link handle for creating dependencies (editable mode)
+      if (editable && sub.targetDate && onCreateDependency) {
+        const linkHandle = document.createElement("div");
+        linkHandle.className = "timeline-link-handle";
+        linkHandle.style.left = (dateToPx(new Date(sub.targetDate)) + 5) + "px";
+        linkHandle.title = "Drag to link to another subtask";
+
+        linkHandle.addEventListener("mousedown", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+
+          const tempSvg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+          tempSvg.style.cssText = "position:fixed;top:0;left:0;width:100%;height:100%;z-index:1200;pointer-events:none;";
+          const tempLine = document.createElementNS("http://www.w3.org/2000/svg", "line");
+          tempLine.setAttribute("stroke", "#e8a42a");
+          tempLine.setAttribute("stroke-width", "2");
+          tempLine.setAttribute("stroke-dasharray", "6 4");
+          const startRect = linkHandle.getBoundingClientRect();
+          const x1 = startRect.left + startRect.width / 2;
+          const y1 = startRect.top + startRect.height / 2;
+          tempLine.setAttribute("x1", x1);
+          tempLine.setAttribute("y1", y1);
+          tempLine.setAttribute("x2", x1);
+          tempLine.setAttribute("y2", y1);
+          tempSvg.appendChild(tempLine);
+          document.body.appendChild(tempSvg);
+
+          function onMove(ev) {
+            tempLine.setAttribute("x2", ev.clientX);
+            tempLine.setAttribute("y2", ev.clientY);
+          }
+
+          function onUp(ev) {
+            document.removeEventListener("mousemove", onMove);
+            document.removeEventListener("mouseup", onUp);
+            tempSvg.remove();
+
+            const target = document.elementFromPoint(ev.clientX, ev.clientY);
+            const targetRow = target ? target.closest("[data-subtask-id]") : null;
+            if (targetRow && targetRow.dataset.subtaskId) {
+              const toId = parseInt(targetRow.dataset.subtaskId);
+              if (toId !== sub.id) {
+                onCreateDependency(sub.id, toId);
+              }
+            }
+          }
+
+          document.addEventListener("mousemove", onMove);
+          document.addEventListener("mouseup", onUp);
+        });
+
+        subGridRow.appendChild(linkHandle);
+      }
+
       inner.appendChild(subGridRow);
       rowIdx++;
     });
   });
+
+  // ── Dependency lines SVG overlay ──
+  if (dependencies.length > 0) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.classList.add("timeline-dep-svg");
+    svg.setAttribute("width", totalWidth);
+    svg.setAttribute("height", inner.scrollHeight || 600);
+    svg.style.position = "absolute";
+    svg.style.top = "0";
+    svg.style.left = "0";
+    svg.style.pointerEvents = "none";
+
+    dependencies.forEach((dep) => {
+      const fromPos = subtaskPositions[dep.fromSubtaskId];
+      const toPos = subtaskPositions[dep.toSubtaskId];
+      if (!fromPos || !toPos) return;
+
+      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      const x1 = fromPos.endX;
+      const y1 = fromPos.y;
+      const x2 = toPos.startX;
+      const y2 = toPos.y;
+      const midX = (x1 + x2) / 2;
+      path.setAttribute("d", `M ${x1} ${y1} C ${midX} ${y1}, ${midX} ${y2}, ${x2} ${y2}`);
+      path.setAttribute("stroke", "#6a6a68");
+      path.setAttribute("stroke-width", "1.5");
+      path.setAttribute("stroke-dasharray", "4 3");
+      path.setAttribute("fill", "none");
+      svg.appendChild(path);
+    });
+
+    inner.appendChild(svg);
+  }
 
   // ── Context menu & inline note popup for double-click ──
   function showTimelineContextMenu(x, y, ideaId, dateStr) {
@@ -1572,6 +1678,20 @@ export function openLightbox(idea, {
       content.textContent = n.content;
       entry.appendChild(noteMeta);
       entry.appendChild(content);
+      if (editable) {
+        const dateInput = document.createElement("input");
+        dateInput.type = "date";
+        dateInput.value = n.pinnedDate || "";
+        dateInput.className = "lightbox-note-date-input";
+        dateInput.addEventListener("change", async () => {
+          await fetch("/api/notes/" + n.id, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ pinnedDate: dateInput.value }),
+          });
+        });
+        entry.appendChild(dateInput);
+      }
       noteList.appendChild(entry);
     });
     if (!(notes || []).length) {
