@@ -560,6 +560,7 @@ export function renderBoard(container, ideas, {
   groupBy = "status", editable = false, onCardClick, onStatusChange = null,
 }) {
   container.textContent = "";
+  container.className = "board";
   const sorted = sortIdeas(ideas);
 
   let groups, groupLabels, groupColors;
@@ -687,7 +688,10 @@ export function renderBoard(container, ideas, {
 }
 
 // ── Timeline ─────────────────────────────────────────────
-export function renderTimeline(container, ideas, { onCardClick, subtasksByIdea = {}, notesByIdea = {} }) {
+export function renderTimeline(container, ideas, {
+  onCardClick, subtasksByIdea = {}, notesByIdea = {},
+  editable = false, onUpdateDate = null, onCreateAtDate = null,
+}) {
   container.textContent = "";
   container.className = "timeline-container";
 
@@ -752,8 +756,77 @@ export function renderTimeline(container, ideas, { onCardClick, subtasksByIdea =
   const unscheduled = ideas.filter((i) => !i.startDate).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
   const sorted = [...scheduled, ...unscheduled];
 
+  // ── Helper: attach drag behavior to a dot ──
+  function attachDrag(dot, bar, otherDot, isStartDot, itemId, isSubtask) {
+    dot.classList.add("timeline-dot-draggable");
+    dot.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+
+      const startX = e.clientX;
+      const origLeft = parseFloat(dot.style.left);
+      const otherLeft = otherDot ? parseFloat(otherDot.style.left) : null;
+
+      // Create date popup
+      const popup = document.createElement("div");
+      popup.className = "timeline-drag-popup";
+      document.body.appendChild(popup);
+
+      function onMove(ev) {
+        const dx = ev.clientX - startX;
+        const newLeft = Math.max(0, origLeft + dx);
+        dot.style.left = newLeft + "px";
+
+        // Update bar in real time
+        if (bar && otherLeft !== null) {
+          if (isStartDot) {
+            const barLeft = Math.min(newLeft, otherLeft);
+            const barWidth = Math.max(6, Math.abs(otherLeft - newLeft));
+            bar.style.left = barLeft + "px";
+            bar.style.width = barWidth + "px";
+          } else {
+            const startLeft = otherLeft;
+            const barWidth = Math.max(6, newLeft - startLeft);
+            bar.style.left = startLeft + "px";
+            bar.style.width = barWidth + "px";
+          }
+        }
+
+        // Calculate date from pixel position
+        const days = newLeft / dayPx;
+        const newDate = new Date(rangeStartDate.getTime() + days * 86400000);
+        popup.textContent = newDate.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+        popup.style.left = ev.clientX + "px";
+        popup.style.top = (ev.clientY - 30) + "px";
+      }
+
+      function onUp() {
+        document.removeEventListener("mousemove", onMove);
+        document.removeEventListener("mouseup", onUp);
+        popup.remove();
+
+        // Calculate final date
+        const finalLeft = parseFloat(dot.style.left);
+        const days = finalLeft / dayPx;
+        const newDate = new Date(rangeStartDate.getTime() + days * 86400000);
+        const dateStr = newDate.toISOString().slice(0, 10);
+
+        if (onUpdateDate) {
+          if (isStartDot) {
+            onUpdateDate(itemId, { startDate: dateStr }, isSubtask);
+          } else {
+            onUpdateDate(itemId, { targetDate: dateStr }, isSubtask);
+          }
+        }
+      }
+
+      document.addEventListener("mousemove", onMove);
+      document.addEventListener("mouseup", onUp);
+    });
+  }
+
   // ── Helper: render dot-line visualization into a row ──
-  function renderDotLine(row, startDate, targetDate, isActual, color, titleText) {
+  function renderDotLine(row, startDate, targetDate, isActual, color, titleText, itemId, isSubtask) {
     if (startDate && targetDate) {
       const s = new Date(startDate);
       const e = new Date(targetDate);
@@ -789,6 +862,12 @@ export function renderTimeline(container, ideas, { onCardClick, subtasksByIdea =
       dotE.style.backgroundColor = isActual ? color : "";
       if (!isActual) dotE.style.borderColor = color;
       row.appendChild(dotE);
+
+      // Attach drag behavior in editable mode
+      if (editable && onUpdateDate && itemId != null) {
+        attachDrag(dotS, bar, dotE, true, itemId, isSubtask);
+        attachDrag(dotE, bar, dotS, false, itemId, isSubtask);
+      }
     } else if (startDate) {
       const s = new Date(startDate);
       const dotS = document.createElement("div");
@@ -798,6 +877,11 @@ export function renderTimeline(container, ideas, { onCardClick, subtasksByIdea =
       if (!isActual) dotS.style.borderColor = color;
       dotS.title = titleText;
       row.appendChild(dotS);
+
+      // Attach drag for lone start dot
+      if (editable && onUpdateDate && itemId != null) {
+        attachDrag(dotS, null, null, true, itemId, isSubtask);
+      }
     }
   }
 
@@ -907,7 +991,7 @@ export function renderTimeline(container, ideas, { onCardClick, subtasksByIdea =
       const tipParts = [(idea.title || "Untitled"), (isActual ? "Confirmed" : "Projected")];
       if (idea.targetDate) tipParts.push(formatDate(idea.startDate) + " \u2192 " + formatDate(idea.targetDate));
       else tipParts.push("started " + formatDate(idea.startDate));
-      renderDotLine(gridRow, idea.startDate, idea.targetDate, isActual, color, tipParts.join(" \u2014 "));
+      renderDotLine(gridRow, idea.startDate, idea.targetDate, isActual, color, tipParts.join(" \u2014 "), idea.id, false);
     } else {
       const created = new Date(idea.createdAt);
       const dotEl = document.createElement("div");
@@ -915,6 +999,20 @@ export function renderTimeline(container, ideas, { onCardClick, subtasksByIdea =
       dotEl.style.left = dateToPx(created) + "px";
       dotEl.title = (idea.title || "Untitled") + " \u2014 Unscheduled (submitted " + formatDate(idea.createdAt) + ")";
       gridRow.appendChild(dotEl);
+    }
+
+    // ── Double-click to create note/subtask ──
+    if (editable && onCreateAtDate) {
+      gridRow.addEventListener("dblclick", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        const rect = inner.getBoundingClientRect();
+        const xInTimeline = e.clientX - rect.left + scroll.scrollLeft;
+        const days = xInTimeline / dayPx;
+        const clickDate = new Date(rangeStartDate.getTime() + days * 86400000);
+        const dateStr = clickDate.toISOString().slice(0, 10);
+        showTimelineContextMenu(e.clientX, e.clientY, idea.id, dateStr);
+      });
     }
 
     // ── Note markers ──
@@ -956,12 +1054,86 @@ export function renderTimeline(container, ideas, { onCardClick, subtasksByIdea =
         const tipParts = [(sub.title || "Subtask"), (subIsActual ? "Confirmed" : "Projected")];
         if (sub.targetDate) tipParts.push(formatDate(sub.startDate) + " \u2192 " + formatDate(sub.targetDate));
         else tipParts.push("started " + formatDate(sub.startDate));
-        renderDotLine(subGridRow, sub.startDate, sub.targetDate, subIsActual, color, tipParts.join(" \u2014 "));
+        renderDotLine(subGridRow, sub.startDate, sub.targetDate, subIsActual, color, tipParts.join(" \u2014 "), sub.id, true);
       }
       inner.appendChild(subGridRow);
       rowIdx++;
     });
   });
+
+  // ── Context menu & inline note popup for double-click ──
+  function showTimelineContextMenu(x, y, ideaId, dateStr) {
+    document.querySelectorAll(".timeline-context-menu").forEach((el) => el.remove());
+
+    const menu = document.createElement("div");
+    menu.className = "timeline-context-menu";
+    menu.style.left = x + "px";
+    menu.style.top = y + "px";
+
+    const noteBtn = document.createElement("button");
+    noteBtn.type = "button";
+    noteBtn.textContent = "Add Note";
+    noteBtn.addEventListener("click", () => {
+      menu.remove();
+      showInlineNoteInput(x, y, ideaId, dateStr);
+    });
+
+    const formattedDate = new Date(dateStr + "T00:00:00").toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    const subtaskBtn = document.createElement("button");
+    subtaskBtn.type = "button";
+    subtaskBtn.textContent = "Add Subtask at " + formattedDate;
+    subtaskBtn.addEventListener("click", () => {
+      menu.remove();
+      if (onCreateAtDate) onCreateAtDate(ideaId, dateStr, "subtask");
+    });
+
+    menu.appendChild(noteBtn);
+    menu.appendChild(subtaskBtn);
+    document.body.appendChild(menu);
+
+    // Close on outside click
+    setTimeout(() => {
+      document.addEventListener("click", function handler(ev) {
+        if (!menu.contains(ev.target)) {
+          menu.remove();
+          document.removeEventListener("click", handler);
+        }
+      });
+    }, 0);
+  }
+
+  function showInlineNoteInput(x, y, ideaId, dateStr) {
+    document.querySelectorAll(".timeline-note-popup").forEach((el) => el.remove());
+
+    const popup = document.createElement("div");
+    popup.className = "timeline-note-popup";
+    popup.style.left = x + "px";
+    popup.style.top = y + "px";
+
+    const ta = document.createElement("textarea");
+    ta.placeholder = "Add a note...";
+    ta.rows = 2;
+    popup.appendChild(ta);
+
+    const postBtn = document.createElement("button");
+    postBtn.type = "button";
+    postBtn.textContent = "Post";
+    postBtn.addEventListener("click", async () => {
+      if (ta.value.trim() && onCreateAtDate) {
+        await onCreateAtDate(ideaId, dateStr, "note", ta.value.trim());
+      }
+      popup.remove();
+    });
+    popup.appendChild(postBtn);
+
+    document.body.appendChild(popup);
+    ta.focus();
+
+    // Close on Escape
+    ta.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") popup.remove();
+    });
+  }
 
   scroll.appendChild(inner);
   wrapper.appendChild(labels);

@@ -86,7 +86,38 @@ async function refresh(fs) {
   if (currentFilter.viewMode === "timeline") {
     const [subs, bulkNotes] = await Promise.all([loadAllSubtasks(), loadAllNotes()]);
     requestAnimationFrame(() => {
-      renderTimeline(boardEl, filtered, { onCardClick: handleCardClick, subtasksByIdea: subs, notesByIdea: bulkNotes });
+      renderTimeline(boardEl, filtered, {
+        onCardClick: handleCardClick, subtasksByIdea: subs, notesByIdea: bulkNotes,
+        editable: true,
+        onUpdateDate: async (id, dates, isSubtask) => {
+          if (isSubtask) {
+            await fetch("/api/subtasks/" + id, {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(dates),
+            });
+          } else {
+            await patchIdea(id, dates);
+          }
+          refresh();
+        },
+        onCreateAtDate: async (ideaId, dateStr, type, content) => {
+          if (type === "note") {
+            await fetch("/api/ideas/" + ideaId + "/notes", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ content: content || "Note at " + dateStr }),
+            });
+          } else if (type === "subtask") {
+            await fetch("/api/ideas/" + ideaId + "/subtasks", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ title: "New subtask", start_date: dateStr, target_date: dateStr }),
+            });
+          }
+          refresh();
+        },
+      });
       requestAnimationFrame(() => boardEl.classList.remove("board-updating"));
     });
   } else {
