@@ -1,5 +1,7 @@
 /* shared.js — TCF Dashboard shared rendering module (ES Module) */
 
+const API_BASE = window.APP_ROOT || "";
+
 // ── Status pipeline ──────────────────────────────────────
 export const STATUS_ORDER = [
   "submitted", "ideation", "planned", "in_progress",
@@ -1112,7 +1114,7 @@ export function renderTimeline(container, ideas, {
             const days = finalLeft / dayPx;
             const newDate = new Date(rangeStartDate.getTime() + days * 86400000);
             // PATCH the note's pinned_date
-            fetch("/api/notes/" + note.id, {
+            fetch(API_BASE + "/api/notes/" + note.id, {
               method: "PATCH",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ pinnedDate: newDate.toISOString().slice(0, 10) }),
@@ -1684,7 +1686,7 @@ export function openLightbox(idea, {
         dateInput.value = n.pinnedDate || "";
         dateInput.className = "lightbox-note-date-input";
         dateInput.addEventListener("change", async () => {
-          await fetch("/api/notes/" + n.id, {
+          await fetch(API_BASE + "/api/notes/" + n.id, {
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ pinnedDate: dateInput.value }),

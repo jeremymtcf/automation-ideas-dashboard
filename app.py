@@ -18,6 +18,7 @@ from flask import (
     url_for,
 )
 from werkzeug.security import check_password_hash, generate_password_hash
+from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.utils import secure_filename
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -62,12 +63,7 @@ app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 20 * 1024 * 1024
 app.config["SECRET_KEY"] = os.getenv("TCF_DASHBOARD_SECRET_KEY", "dev-change-me")
 
-# Support reverse proxy prefix (e.g., nginx serving under /automation-ideas/)
-try:
-    from werkzeug.middleware.proxy_fix import ProxyFix
-    app.wsgi_app = ProxyFix(app.wsgi_app, x_prefix=1)
-except ImportError:
-    pass
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_prefix=1)
 
 ADMIN_EMAIL = os.getenv("TCF_ADMIN_EMAIL", "admin@tcf.local").strip().lower()
 ADMIN_PASSWORD = os.getenv("TCF_ADMIN_PASSWORD", "change-this-admin-password")
@@ -1398,7 +1394,8 @@ def delete_filter(filter_id):
 
 if __name__ == "__main__":
     init_db()
-    port = int(os.getenv("TCF_DASHBOARD_PORT", "5066"))
-    app.run(debug=True, host="0.0.0.0", port=port)
+    port = int(os.getenv("TCF_DASHBOARD_PORT", 5066))
+    host = os.getenv("TCF_DASHBOARD_HOST", "0.0.0.0")
+    app.run(debug=True, host=host, port=port)
 else:
     init_db()

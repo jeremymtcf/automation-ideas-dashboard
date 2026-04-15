@@ -3,6 +3,8 @@ import {
   renderBoard, renderTimeline, openLightbox,
 } from "./shared.js";
 
+const API_BASE = window.APP_ROOT || "";
+
 const viewTabsEl = document.getElementById("view-tabs");
 const filterBarEl = document.getElementById("filter-bar");
 const progressBarEl = document.getElementById("progress-bar");
@@ -18,7 +20,7 @@ let ideas = [], users = [], allTags = [], savedFilters = [];
 let currentFilter = { groupBy: "status", viewMode: "board" };
 
 async function deleteIdea(id) {
-  const r = await fetch("/api/ideas/" + id, { method: "DELETE" });
+  const r = await fetch(API_BASE + "/api/ideas/" + id, { method: "DELETE" });
   if (!r.ok) return false;
   ideas = ideas.filter((i) => i.id !== id);
   rebuildFilters();
@@ -32,23 +34,23 @@ async function handleCardClick(idea) {
   let ms = [];
   let subs = [];
   let ideaNotes = [];
-  try { const r = await fetch("/api/ideas/" + idea.id + "/milestones"); if (r.ok) ms = (await r.json()).milestones || []; } catch {}
-  try { const r = await fetch("/api/ideas/" + idea.id + "/subtasks"); if (r.ok) subs = (await r.json()).subtasks || []; } catch {}
-  try { const r = await fetch("/api/ideas/" + idea.id + "/notes"); if (r.ok) ideaNotes = (await r.json()).notes || []; } catch {}
+  try { const r = await fetch(API_BASE + "/api/ideas/" + idea.id + "/milestones"); if (r.ok) ms = (await r.json()).milestones || []; } catch {}
+  try { const r = await fetch(API_BASE + "/api/ideas/" + idea.id + "/subtasks"); if (r.ok) subs = (await r.json()).subtasks || []; } catch {}
+  try { const r = await fetch(API_BASE + "/api/ideas/" + idea.id + "/notes"); if (r.ok) ideaNotes = (await r.json()).notes || []; } catch {}
 
   async function onCreateSubtask(ideaId, data) {
-    const r = await fetch("/api/ideas/" + ideaId + "/subtasks", {
+    const r = await fetch(API_BASE + "/api/ideas/" + ideaId + "/subtasks", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ title: data.title, start_date: data.startDate, target_date: data.targetDate, is_actual: data.isActual ? 1 : 0 }),
     });
     if (r.ok) { handleCardClick(idea); }
   }
   async function onDeleteSubtask(subId) {
-    const r = await fetch("/api/subtasks/" + subId, { method: "DELETE" });
+    const r = await fetch(API_BASE + "/api/subtasks/" + subId, { method: "DELETE" });
     if (r.ok) { handleCardClick(idea); }
   }
   async function onCreateNote(ideaId, content) {
-    const r = await fetch("/api/ideas/" + ideaId + "/notes", {
+    const r = await fetch(API_BASE + "/api/ideas/" + ideaId + "/notes", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ content }),
     });
@@ -60,7 +62,7 @@ async function handleCardClick(idea) {
 
 async function loadAllSubtasks() {
   try {
-    const r = await fetch("/api/subtasks/bulk");
+    const r = await fetch(API_BASE + "/api/subtasks/bulk");
     if (r.ok) return (await r.json()).subtasksByIdea || {};
   } catch {}
   return {};
@@ -68,7 +70,7 @@ async function loadAllSubtasks() {
 
 async function loadAllNotes() {
   try {
-    const r = await fetch("/api/notes/bulk");
+    const r = await fetch(API_BASE + "/api/notes/bulk");
     if (r.ok) return (await r.json()).notesByIdea || {};
   } catch {}
   return {};
@@ -76,7 +78,7 @@ async function loadAllNotes() {
 
 async function loadDependencies() {
   try {
-    const r = await fetch("/api/dependencies/bulk");
+    const r = await fetch(API_BASE + "/api/dependencies/bulk");
     if (r.ok) return (await r.json()).dependencies || [];
   } catch {}
   return [];
@@ -99,7 +101,7 @@ async function refresh(fs) {
         editable: true,
         dependencies: deps,
         onCreateDependency: async (fromId, toId) => {
-          await fetch("/api/dependencies", {
+          await fetch(API_BASE + "/api/dependencies", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ fromSubtaskId: fromId, toSubtaskId: toId }),
@@ -108,7 +110,7 @@ async function refresh(fs) {
         },
         onUpdateDate: async (id, dates, isSubtask) => {
           if (isSubtask) {
-            await fetch("/api/subtasks/" + id, {
+            await fetch(API_BASE + "/api/subtasks/" + id, {
               method: "PATCH",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify(dates),
@@ -120,13 +122,13 @@ async function refresh(fs) {
         },
         onCreateAtDate: async (ideaId, dateStr, type, content) => {
           if (type === "note") {
-            await fetch("/api/ideas/" + ideaId + "/notes", {
+            await fetch(API_BASE + "/api/ideas/" + ideaId + "/notes", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ content: content || "Note at " + dateStr }),
             });
           } else if (type === "subtask") {
-            await fetch("/api/ideas/" + ideaId + "/subtasks", {
+            await fetch(API_BASE + "/api/ideas/" + ideaId + "/subtasks", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ title: "New subtask", start_date: dateStr, target_date: dateStr }),
@@ -155,7 +157,7 @@ function handleViewSwitch(mode) {
 }
 
 async function patchIdea(id, patch) {
-  const r = await fetch("/api/ideas/" + id, {
+  const r = await fetch(API_BASE + "/api/ideas/" + id, {
     method: "PATCH", headers: { "Content-Type": "application/json" },
     body: JSON.stringify(patch),
   });
@@ -171,14 +173,14 @@ function rebuildFilters() {
   createFilterBar(filterBarEl, {
     ideas, onFilter: refresh, savedFilters,
     onSaveFilter: async (name, config) => {
-      const r = await fetch("/api/filters", {
+      const r = await fetch(API_BASE + "/api/filters", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name, filterConfig: config }),
       });
       if (r.ok) { await loadSavedFilters(); rebuildFilters(); }
     },
     onDeleteFilter: async (id) => {
-      await fetch("/api/filters/" + id, { method: "DELETE" });
+      await fetch(API_BASE + "/api/filters/" + id, { method: "DELETE" });
       await loadSavedFilters(); rebuildFilters();
     },
     allTags,
@@ -186,18 +188,18 @@ function rebuildFilters() {
 }
 
 async function loadIdeas() {
-  const r = await fetch("/api/ideas"); if (!r.ok) return;
+  const r = await fetch(API_BASE + "/api/ideas"); if (!r.ok) return;
   ideas = (await r.json()).ideas || [];
   createViewTabs(viewTabsEl, handleViewSwitch);
   rebuildFilters(); refresh(currentFilter);
 }
 
 async function loadTags() {
-  try { const r = await fetch("/api/tags"); if (r.ok) allTags = (await r.json()).tags || []; } catch {}
+  try { const r = await fetch(API_BASE + "/api/tags"); if (r.ok) allTags = (await r.json()).tags || []; } catch {}
 }
 
 async function loadSavedFilters() {
-  try { const r = await fetch("/api/filters"); if (r.ok) savedFilters = (await r.json()).filters || []; } catch {}
+  try { const r = await fetch(API_BASE + "/api/filters"); if (r.ok) savedFilters = (await r.json()).filters || []; } catch {}
 }
 
 // ── User management ──
@@ -214,7 +216,7 @@ function renderUsers() {
     role.innerHTML = '<option value="viewer">viewer</option><option value="admin">admin</option>';
     role.value = user.role;
     role.addEventListener("change", async () => {
-      const r = await fetch("/api/users/" + user.id + "/role", {
+      const r = await fetch(API_BASE + "/api/users/" + user.id + "/role", {
         method: "PATCH", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ role: role.value }),
       });
@@ -226,7 +228,7 @@ function renderUsers() {
     const np = document.createElement("input"); np.type = "text"; np.placeholder = "New password (min 8 chars)";
     const rb = document.createElement("button"); rb.type = "button"; rb.className = "mini-button"; rb.textContent = "Reset Password";
     rb.addEventListener("click", async () => {
-      const r = await fetch("/api/users/" + user.id + "/password", {
+      const r = await fetch(API_BASE + "/api/users/" + user.id + "/password", {
         method: "PATCH", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ password: np.value }),
       });
@@ -236,7 +238,7 @@ function renderUsers() {
     const ab = document.createElement("button"); ab.type = "button"; ab.className = "mini-button";
     ab.textContent = user.isActive ? "Deactivate" : "Reactivate";
     ab.addEventListener("click", async () => {
-      const r = await fetch("/api/users/" + user.id + "/active", {
+      const r = await fetch(API_BASE + "/api/users/" + user.id + "/active", {
         method: "PATCH", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ isActive: !user.isActive }),
       });
@@ -249,7 +251,7 @@ function renderUsers() {
 }
 
 async function loadUsers() {
-  const r = await fetch("/api/users"); if (!r.ok) return;
+  const r = await fetch(API_BASE + "/api/users"); if (!r.ok) return;
   users = (await r.json()).users || []; renderUsers();
 }
 
@@ -265,13 +267,13 @@ function renderAuditLogs(logs) {
 }
 
 async function loadAuditLogs() {
-  const r = await fetch("/api/audit-logs?limit=80"); if (!r.ok) return;
+  const r = await fetch(API_BASE + "/api/audit-logs?limit=80"); if (!r.ok) return;
   renderAuditLogs((await r.json()).logs || []);
 }
 
 // ── Card style ──
 async function loadCardStyle() {
-  const r = await fetch("/api/card-style"); if (!r.ok) return;
+  const r = await fetch(API_BASE + "/api/card-style"); if (!r.ok) return;
   const d = await r.json();
   if (!d.config) return;
   const c = d.config;
@@ -313,7 +315,7 @@ cardStyleForm.addEventListener("submit", async (e) => {
     },
     statusColors: sc,
   };
-  const r = await fetch("/api/card-style", {
+  const r = await fetch(API_BASE + "/api/card-style", {
     method: "PATCH", headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
@@ -324,7 +326,7 @@ cardStyleForm.addEventListener("submit", async (e) => {
 createUserForm.addEventListener("submit", async (e) => {
   e.preventDefault(); userFormStatus.textContent = "Creating user...";
   const fd = new FormData(createUserForm);
-  const r = await fetch("/api/users", {
+  const r = await fetch(API_BASE + "/api/users", {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email: fd.get("email"), role: fd.get("role"), password: fd.get("password") }),
   });

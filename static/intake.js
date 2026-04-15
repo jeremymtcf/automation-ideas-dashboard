@@ -1,3 +1,4 @@
+const API_BASE = window.APP_ROOT || "";
 const form = document.getElementById("idea-form");
 const formStatus = document.getElementById("form-status");
 
@@ -6,7 +7,7 @@ form.addEventListener("submit", async (event) => {
   formStatus.textContent = "Submitting...";
 
   const formData = new FormData(form);
-  const response = await fetch("/api/ideas", {
+  const response = await fetch(API_BASE + "/api/ideas", {
     method: "POST",
     body: formData,
   });
@@ -20,6 +21,6 @@ form.addEventListener("submit", async (event) => {
   form.reset();
   formStatus.textContent = "Idea submitted. Redirecting to idea board...";
   setTimeout(() => {
-    window.location.href = "/board";
+    window.location.href = API_BASE + "/board";
   }, 700);
 });

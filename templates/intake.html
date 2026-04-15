@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}" />
 </head>
 <script>
+  window.APP_ROOT = "{{ request.script_root }}";
   (function(){var t=localStorage.getItem("tcf-theme")||"dark";document.documentElement.setAttribute("data-theme",t)})();
 </script>
 <body>
