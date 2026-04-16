@@ -68,6 +68,34 @@ app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_prefix=1)
 ADMIN_EMAIL = os.getenv("TCF_ADMIN_EMAIL", "admin@tcf.local").strip().lower()
 ADMIN_PASSWORD = os.getenv("TCF_ADMIN_PASSWORD", "change-this-admin-password")
 
+# ── Microsoft Entra ID (Azure AD) SSO ──────────────────────
+SSO_ENABLED = os.getenv("TCF_SSO_ENABLED", "").lower() in ("1", "true", "yes")
+SSO_CLIENT_ID = os.getenv("TCF_SSO_CLIENT_ID", "")
+SSO_CLIENT_SECRET = os.getenv("TCF_SSO_CLIENT_SECRET", "")
+SSO_TENANT_ID = os.getenv("TCF_SSO_TENANT_ID", "")
+SSO_AUTHORITY = f"https://login.microsoftonline.com/{SSO_TENANT_ID}" if SSO_TENANT_ID else ""
+SSO_SCOPES = ["User.Read"]
+
+# Comma-separated list of emails that get admin role on SSO login
+SSO_ADMIN_EMAILS = {
+    e.strip().lower()
+    for e in os.getenv("TCF_SSO_ADMINS", "").split(",")
+    if e.strip()
+}
+
+_msal_app = None
+
+def get_msal_app():
+    global _msal_app
+    if _msal_app is None and SSO_ENABLED:
+        import msal
+        _msal_app = msal.ConfidentialClientApplication(
+            SSO_CLIENT_ID,
+            authority=SSO_AUTHORITY,
+            client_credential=SSO_CLIENT_SECRET,
+        )
+    return _msal_app
+
 
 def get_conn():
     conn = sqlite3.connect(DB_PATH)
@@ -532,7 +560,7 @@ def intake_page():
 @app.route("/login", methods=["GET", "POST"])
 def login():
     if request.method == "GET":
-        return render_template("login.html")
+        return render_template("login.html", sso_enabled=SSO_ENABLED)
 
     email = request.form.get("email", "").strip().lower()
     password = request.form.get("password", "")
@@ -561,9 +589,107 @@ def login():
     return redirect(url_for("view_board"))
 
 
+@app.get("/auth/sso")
+def sso_login():
+    if not SSO_ENABLED:
+        return redirect(url_for("login"))
+    msal_app = get_msal_app()
+    redirect_uri = url_for("sso_callback", _external=True)
+    auth_url = msal_app.get_authorization_request_url(
+        SSO_SCOPES,
+        redirect_uri=redirect_uri,
+        state=request.args.get("next", ""),
+    )
+    return redirect(auth_url)
+
+
+@app.get("/auth/callback")
+def sso_callback():
+    if not SSO_ENABLED:
+        return redirect(url_for("login"))
+
+    code = request.args.get("code")
+    if not code:
+        return render_template("login.html", error="SSO authentication failed."), 400
+
+    msal_app = get_msal_app()
+    redirect_uri = url_for("sso_callback", _external=True)
+    result = msal_app.acquire_token_by_authorization_code(
+        code, scopes=SSO_SCOPES, redirect_uri=redirect_uri,
+    )
+
+    if "error" in result:
+        return render_template(
+            "login.html",
+            error=f"SSO error: {result.get('error_description', result['error'])}",
+        ), 401
+
+    # Extract user info from the ID token claims
+    claims = result.get("id_token_claims", {})
+    email = (claims.get("preferred_username") or claims.get("email", "")).strip().lower()
+    display_name = claims.get("name", email)
+
+    if not email:
+        return render_template("login.html", error="Could not determine email from SSO."), 400
+
+    # Determine role: admin if in the allowlist
+    role = "admin" if email in SSO_ADMIN_EMAILS else "viewer"
+
+    # Find or create the user
+    now = now_iso()
+    with get_conn() as conn:
+        user = conn.execute(
+            "SELECT id, email, role, is_active FROM users WHERE email = ?",
+            (email,),
+        ).fetchone()
+
+        if user:
+            if not user["is_active"]:
+                return render_template("login.html", error="Account inactive. Contact an admin."), 403
+            # Update role if admin list changed
+            if email in SSO_ADMIN_EMAILS and user["role"] != "admin":
+                conn.execute(
+                    "UPDATE users SET role = 'admin', updated_at = ? WHERE id = ?",
+                    (now, user["id"]),
+                )
+            user_id = user["id"]
+            user_role = "admin" if email in SSO_ADMIN_EMAILS else user["role"]
+        else:
+            # Auto-create user on first SSO login
+            cursor = conn.execute(
+                """
+                INSERT INTO users (email, password_hash, role, is_active, created_at, updated_at)
+                VALUES (?, ?, ?, 1, ?, ?)
+                """,
+                (email, generate_password_hash(uuid.uuid4().hex), role, now, now),
+            )
+            user_id = cursor.lastrowid
+            user_role = role
+            log_audit(
+                conn,
+                action="user_created_via_sso",
+                target_type="user",
+                target_id=user_id,
+                details={"email": email, "role": role, "name": display_name},
+            )
+
+    session["user_id"] = user_id
+    session["user_email"] = email
+    session["user_role"] = user_role
+
+    next_url = request.args.get("state", "").strip()
+    if next_url:
+        return redirect(next_url)
+    if user_role == "admin":
+        return redirect(url_for("dashboard"))
+    return redirect(url_for("view_board"))
+
+
 @app.get("/logout")
 def logout():
     session.clear()
+    if SSO_ENABLED:
+        return redirect(url_for("login"))
     return redirect(url_for("login"))
 
 
