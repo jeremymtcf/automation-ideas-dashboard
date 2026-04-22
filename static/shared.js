@@ -1388,6 +1388,13 @@ export function openLightbox(idea, {
     panel.appendChild(headerSaveBtn);
   }
 
+  const whiteboardBtn = document.createElement("a");
+  whiteboardBtn.href = `${API_BASE}/whiteboard/${idea.id}`;
+  whiteboardBtn.className = "mini-button";
+  whiteboardBtn.style.cssText = "border-color:#3a5a3a;color:#8ec08e;text-decoration:none";
+  whiteboardBtn.textContent = "Open Whiteboard \u2197";
+  panel.appendChild(whiteboardBtn);
+
   // Header
   const header = document.createElement("div");
   header.className = "lightbox-header";
@@ -1693,6 +1700,17 @@ export function openLightbox(idea, {
           });
         });
         entry.appendChild(dateInput);
+
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "mini-button";
+        delBtn.style.cssText = "border-color:#5a3030;color:#c05050;margin-left:auto";
+        delBtn.textContent = "Delete";
+        delBtn.addEventListener("click", async () => {
+          const res = await fetch(API_BASE + "/api/notes/" + n.id, { method: "DELETE" });
+          if (res.ok) entry.remove();
+        });
+        entry.appendChild(delBtn);
       }
       noteList.appendChild(entry);
     });
