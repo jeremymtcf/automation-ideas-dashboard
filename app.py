@@ -1378,6 +1378,16 @@ def update_note(note_id):
     return jsonify({"ok": True})
 
 
+@app.delete("/api/notes/<int:note_id>")
+@admin_required
+def delete_note(note_id):
+    with get_conn() as conn:
+        cursor = conn.execute("DELETE FROM idea_notes WHERE id = ?", (note_id,))
+        if cursor.rowcount == 0:
+            return jsonify({"error": "Note not found"}), 404
+    return jsonify({"ok": True})
+
+
 @app.get("/api/notes/bulk")
 def list_all_notes():
     with get_conn() as conn:

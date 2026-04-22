@@ -24,7 +24,8 @@ def admin_client(client):
 
 @pytest.fixture
 def idea_id(admin_client):
-    resp = admin_client.post("/api/ideas", json={
+    resp = admin_client.post("/api/ideas", data={
+        "submitter_name": "Test User",
         "title": "Test Idea", "category": "Test", "status": "submitted",
         "effort": "Low", "priority": "Medium", "summary": "A test idea",
     })
