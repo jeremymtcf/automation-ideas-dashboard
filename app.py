@@ -347,6 +347,20 @@ def init_db():
             """
         )
 
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS whiteboard_state (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                idea_id     INTEGER NOT NULL UNIQUE,
+                tile_data   TEXT NOT NULL DEFAULT '[]',
+                connections TEXT NOT NULL DEFAULT '[]',
+                excalidraw  TEXT NOT NULL DEFAULT '{}',
+                updated_at  TEXT NOT NULL DEFAULT '',
+                FOREIGN KEY (idea_id) REFERENCES ideas(id) ON DELETE CASCADE
+            )
+            """
+        )
+
         existing_admin = conn.execute(
             "SELECT id FROM users WHERE email = ?",
             (ADMIN_EMAIL,),
@@ -1526,6 +1540,90 @@ def delete_filter(filter_id):
         if cursor.rowcount == 0:
             return jsonify({"error": "Filter not found"}), 404
     return jsonify({"ok": True})
+
+
+@app.get("/api/whiteboard/<int:idea_id>")
+def get_whiteboard_state(idea_id):
+    with get_conn() as conn:
+        if not conn.execute("SELECT id FROM ideas WHERE id = ?", (idea_id,)).fetchone():
+            return jsonify({"error": "Idea not found"}), 404
+        row = conn.execute(
+            "SELECT tile_data, connections, excalidraw, updated_at FROM whiteboard_state WHERE idea_id = ?",
+            (idea_id,),
+        ).fetchone()
+    if not row:
+        return jsonify({"state": None})
+    return jsonify({"state": {
+        "tile_data":   row["tile_data"],
+        "connections": row["connections"],
+        "excalidraw":  row["excalidraw"],
+        "updated_at":  row["updated_at"],
+    }})
+
+
+@app.post("/api/whiteboard/<int:idea_id>")
+@login_required
+def save_whiteboard_state(idea_id):
+    payload    = request.get_json(silent=True) or {}
+    tile_data  = payload.get("tile_data",   "[]")
+    conns      = payload.get("connections", "[]")
+    excalidraw = payload.get("excalidraw",  "{}")
+    ts = now_iso()
+    with get_conn() as conn:
+        if not conn.execute("SELECT id FROM ideas WHERE id = ?", (idea_id,)).fetchone():
+            return jsonify({"error": "Idea not found"}), 404
+        conn.execute(
+            """
+            INSERT INTO whiteboard_state (idea_id, tile_data, connections, excalidraw, updated_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(idea_id) DO UPDATE SET
+                tile_data   = excluded.tile_data,
+                connections = excluded.connections,
+                excalidraw  = excluded.excalidraw,
+                updated_at  = excluded.updated_at
+            """,
+            (idea_id, tile_data, conns, excalidraw, ts),
+        )
+    return jsonify({"ok": True, "updated_at": ts})
+
+
+@app.post("/api/ideas/<int:idea_id>/images")
+@login_required
+def upload_idea_image(idea_id):
+    with get_conn() as conn:
+        if not conn.execute("SELECT id FROM ideas WHERE id = ?", (idea_id,)).fetchone():
+            return jsonify({"error": "Idea not found"}), 404
+    file = request.files.get("image")
+    if not file or not file.filename:
+        return jsonify({"error": "No file provided"}), 400
+    if not allowed_file(file.filename):
+        return jsonify({"error": "File type not allowed"}), 400
+    ext = Path(file.filename).suffix.lower()
+    safe_name = secure_filename(f"{idea_id}_{uuid.uuid4().hex}{ext}")
+    file.save(UPLOAD_DIR / safe_name)
+    ts = now_iso()
+    with get_conn() as conn:
+        conn.execute(
+            "INSERT INTO idea_images (idea_id, file_name, original_name, created_at) VALUES (?, ?, ?, ?)",
+            (idea_id, safe_name, file.filename, ts),
+        )
+    return jsonify({"url": f"/uploads/{safe_name}", "file_name": safe_name}), 201
+
+
+@app.get("/whiteboard/<int:idea_id>")
+def whiteboard_page(idea_id):
+    with get_conn() as conn:
+        idea = conn.execute("SELECT id, title FROM ideas WHERE id = ?", (idea_id,)).fetchone()
+    if not idea:
+        return "Idea not found", 404
+    editable = bool(session.get("user_id") and current_role() == "admin")
+    return render_template(
+        "whiteboard.html",
+        idea_id=idea_id,
+        idea_title=idea["title"],
+        editable=editable,
+        app_root=request.script_root,
+    )
 
 
 if __name__ == "__main__":
