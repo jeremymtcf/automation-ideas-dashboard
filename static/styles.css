@@ -758,8 +758,6 @@ button:active {
   border-radius: var(--radius-sm);
   padding: 7px 12px;
   display: inline-block;
-  margin-top: 10px;
-  margin-right: 8px;
   transition: color 0.2s, border-color 0.2s, background 0.2s;
 }
 
