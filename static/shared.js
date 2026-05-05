@@ -790,25 +790,21 @@ export function renderBoard(container, ideas, {
     tabLabel.appendChild(tabText);
     tabLabel.appendChild(tabCount);
 
+    const colBody = document.createElement("div");
+    colBody.className = "col-body";
+    colBody.appendChild(heading);
+    colBody.appendChild(list);
+
     const startCollapsed = groupBy === "status" && gk === "abandoned";
     if (startCollapsed) col.classList.add("column-collapsed");
-    heading.style.display = startCollapsed ? "none" : "";
-    list.style.display = startCollapsed ? "none" : "";
-    tabLabel.style.display = startCollapsed ? "" : "none";
 
-    const toggle = () => {
-      const isCollapsed = col.classList.toggle("column-collapsed");
-      heading.style.display = isCollapsed ? "none" : "";
-      list.style.display = isCollapsed ? "none" : "";
-      tabLabel.style.display = isCollapsed ? "" : "none";
-    };
+    const toggle = () => { col.classList.toggle("column-collapsed"); };
 
     tabLabel.addEventListener("click", toggle);
     heading.addEventListener("click", toggle);
 
     col.appendChild(tabLabel);
-    col.appendChild(heading);
-    col.appendChild(list);
+    col.appendChild(colBody);
 
     container.appendChild(col);
   });
