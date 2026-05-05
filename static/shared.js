@@ -716,7 +716,10 @@ export function renderBoard(container, ideas, {
     const col = document.createElement("section");
     col.className = "column";
     col.dataset.group = gk;
-    if (groupColors[gk]) col.style.borderTopColor = groupColors[gk];
+    if (groupColors[gk]) {
+      col.style.borderTopColor = groupColors[gk];
+      col.style.setProperty("--col-color", groupColors[gk]);
+    }
 
     const heading = document.createElement("h3");
     const count = document.createElement("span");
@@ -775,45 +778,37 @@ export function renderBoard(container, ideas, {
       });
     }
 
-    // Abandoned column renders as a collapsible vertical tab
-    if (groupBy === "status" && gk === "abandoned") {
-      col.classList.add("column-abandoned", "column-collapsed");
+    // All columns collapse to a vertical tab
+    const tabLabel = document.createElement("div");
+    tabLabel.className = "column-tab-label";
+    const tabText = document.createElement("span");
+    tabText.className = "column-tab-text";
+    tabText.textContent = groupLabels[gk] || gk;
+    const tabCount = document.createElement("span");
+    tabCount.className = "count";
+    tabCount.textContent = String(items.length);
+    tabLabel.appendChild(tabText);
+    tabLabel.appendChild(tabCount);
 
-      // Vertical tab label (visible when collapsed)
-      const tabLabel = document.createElement("div");
-      tabLabel.className = "column-tab-label";
-      const tabText = document.createElement("span");
-      tabText.className = "column-tab-text";
-      tabText.textContent = "Abandoned";
-      const tabCount = document.createElement("span");
-      tabCount.className = "count";
-      tabCount.textContent = String(items.length);
-      tabLabel.appendChild(tabText);
-      tabLabel.appendChild(tabCount);
+    const startCollapsed = groupBy === "status" && gk === "abandoned";
+    if (startCollapsed) col.classList.add("column-collapsed");
+    heading.style.display = startCollapsed ? "none" : "";
+    list.style.display = startCollapsed ? "none" : "";
+    tabLabel.style.display = startCollapsed ? "" : "none";
 
-      col.appendChild(tabLabel);
-      col.appendChild(heading);
-      col.appendChild(list);
+    const toggle = () => {
+      const isCollapsed = col.classList.toggle("column-collapsed");
+      heading.style.display = isCollapsed ? "none" : "";
+      list.style.display = isCollapsed ? "none" : "";
+      tabLabel.style.display = isCollapsed ? "" : "none";
+    };
 
-      // Initially hide content
-      heading.style.display = "none";
-      list.style.display = "none";
+    tabLabel.addEventListener("click", toggle);
+    heading.addEventListener("click", toggle);
 
-      const toggle = () => {
-        const isCollapsed = col.classList.toggle("column-collapsed");
-        heading.style.display = isCollapsed ? "none" : "";
-        list.style.display = isCollapsed ? "none" : "";
-        tabLabel.style.display = isCollapsed ? "" : "none";
-      };
-
-      tabLabel.addEventListener("click", toggle);
-      heading.style.cursor = "pointer";
-      heading.addEventListener("click", toggle);
-    } else {
-      heading.addEventListener("click", () => { col.classList.toggle("column-collapsed"); });
-      col.appendChild(heading);
-      col.appendChild(list);
-    }
+    col.appendChild(tabLabel);
+    col.appendChild(heading);
+    col.appendChild(list);
 
     container.appendChild(col);
   });

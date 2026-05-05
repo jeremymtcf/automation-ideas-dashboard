@@ -397,12 +397,6 @@ h3 { margin: 0; font-size: 13px; }
   transition: transform 0.2s ease;
   margin-left: 4px;
 }
-.column.column-collapsed .column-chevron {
-  transform: rotate(-90deg);
-}
-.column:not(.column-abandoned).column-collapsed .card-list {
-  display: none;
-}
 
 /* Status color on column header label — all 8 statuses */
 .column[data-group="submitted"] h3        { color: var(--muted); }
@@ -437,12 +431,8 @@ h3 { margin: 0; font-size: 13px; }
   box-shadow: inset 0 0 0 1px var(--accent-mid);
 }
 
-/* ── Abandoned column: vertical tab when collapsed ── */
-.column.column-abandoned {
-  transition: min-width 0.3s ease, padding 0.3s ease, min-height 0.3s ease;
-}
-
-.column.column-abandoned.column-collapsed {
+/* ── Collapsed columns: vertical tab ── */
+.column.column-collapsed {
   flex: 0 0 40px;
   min-width: 40px;
   max-width: 40px;
@@ -453,10 +443,6 @@ h3 { margin: 0; font-size: 13px; }
   align-items: stretch;
   justify-content: center;
   position: relative;
-}
-
-.column.column-abandoned:not(.column-collapsed) {
-  min-width: 170px;
 }
 
 .column-tab-label {
@@ -483,7 +469,7 @@ h3 { margin: 0; font-size: 13px; }
 }
 
 .column-tab-label:hover .column-tab-text {
-  color: var(--red);
+  color: var(--col-color, var(--text));
 }
 
 .column-tab-label .count {
