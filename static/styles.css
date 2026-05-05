@@ -200,6 +200,7 @@ h3 { margin: 0; font-size: 13px; }
   width: 36px;
   height: 36px;
   padding: 0;
+  margin-top: 0;
   background: transparent;
   color: var(--text-2);
   border: 1px solid var(--border);
@@ -1687,6 +1688,7 @@ label { font-size: 14px; }
   width: 36px;
   height: 36px;
   padding: 0;
+  margin-top: 0;
   background-color: transparent;
   background-repeat: no-repeat;
   background-position: center;
