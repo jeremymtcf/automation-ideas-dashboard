@@ -342,7 +342,7 @@ async function loadCardStyle() {
   cardStyleForm.elements.priority_low.value = c.priorityColors.low;
   const statusMap = {
     status_submitted: "submitted", status_ideation: "ideation",
-    status_planned: "planned", status_pending_approval: "pending_approval",
+    status_planned: "planned",
     status_in_progress: "in_progress", status_in_testing: "in_testing",
     status_completed: "completed", status_abandoned: "abandoned",
   };
@@ -355,7 +355,7 @@ cardStyleForm.addEventListener("submit", async (e) => {
   e.preventDefault(); styleStatus.textContent = "Saving card style...";
   const statusMap = {
     status_submitted: "submitted", status_ideation: "ideation",
-    status_planned: "planned", status_pending_approval: "pending_approval",
+    status_planned: "planned",
     status_in_progress: "in_progress", status_in_testing: "in_testing",
     status_completed: "completed", status_abandoned: "abandoned",
   };

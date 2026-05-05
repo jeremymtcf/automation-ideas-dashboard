@@ -178,6 +178,12 @@ h3 { margin: 0; font-size: 13px; }
   align-items: flex-start;
   gap: 16px;
 }
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 10px;
+}
 
 /* ── Dashboard layout ───────────────────────────── */
 .dashboard-layout {
@@ -194,8 +200,6 @@ h3 { margin: 0; font-size: 13px; }
   width: 36px;
   height: 36px;
   padding: 0;
-  margin-top: 10px;
-  margin-right: 4px;
   background: transparent;
   color: var(--text-2);
   border: 1px solid var(--border);
@@ -385,7 +389,6 @@ h3 { margin: 0; font-size: 13px; }
 .column[data-group="submitted"] h3        { color: var(--muted); }
 .column[data-group="ideation"] h3         { color: var(--purple); }
 .column[data-group="planned"] h3          { color: var(--accent); }
-.column[data-group="pending_approval"] h3 { color: var(--accent); }
 .column[data-group="in_progress"] h3      { color: var(--orange); }
 .column[data-group="in_testing"] h3       { color: var(--blue); }
 .column[data-group="completed"] h3        { color: var(--green); }
@@ -1671,8 +1674,6 @@ label { font-size: 14px; }
   width: 36px;
   height: 36px;
   padding: 0;
-  margin-top: 10px;
-  margin-right: 4px;
   background-color: transparent;
   background-repeat: no-repeat;
   background-position: center;

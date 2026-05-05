@@ -5,14 +5,13 @@ const API_BASE = window.APP_ROOT || "";
 // ── Status pipeline ──────────────────────────────────────
 export const STATUS_ORDER = [
   "submitted", "ideation", "planned", "in_progress",
-  "pending_approval", "in_testing", "completed", "abandoned",
+  "in_testing", "completed", "abandoned",
 ];
 
 export const STATUS_LABELS = {
   submitted: "Submitted",
   ideation: "Ideation",
   planned: "Planned",
-  pending_approval: "Pending Approval",
   in_progress: "In Progress",
   in_testing: "In Testing",
   completed: "Completed",
@@ -23,7 +22,6 @@ export const STATUS_COLORS = {
   submitted: "#6a6a68",
   ideation: "#9870f0",
   planned: "#e8a42a",
-  pending_approval: "#f0c040",
   in_progress: "#ff8c42",
   in_testing: "#40c8c8",
   completed: "#38c87a",
@@ -63,7 +61,6 @@ export const STATUS_TO_STAGE = {
   ideation: "pipeline",
   planned: "pipeline",
   in_progress: "active",
-  pending_approval: "active",
   in_testing: "active",
   completed: "done",
   abandoned: "done",
@@ -2407,7 +2404,7 @@ export function openLightbox(idea, {
 // ── Executive Dashboard ───────────────────────────────────
 
 const PRIORITY_RANK_EXEC = { critical: 1, high: 2, medium: 3, low: 4 };
-const ACTIVE_POOL = new Set(["in_progress", "in_testing", "pending_approval", "planned"]);
+const ACTIVE_POOL = new Set(["in_progress", "in_testing", "planned"]);
 
 function _fmt_currency(val) {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(val);

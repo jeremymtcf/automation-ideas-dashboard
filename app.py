@@ -29,7 +29,7 @@ UPLOAD_DIR.mkdir(exist_ok=True)
 ALLOWED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
 STATUS_ORDER = [
     "submitted", "ideation", "planned", "in_progress",
-    "pending_approval", "in_testing", "completed", "abandoned",
+    "in_testing", "completed", "abandoned",
 ]
 USER_ROLES = {"admin", "viewer"}
 HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -51,7 +51,6 @@ DEFAULT_CARD_STYLE_CONFIG = {
         "submitted": "#141720",
         "ideation": "#1a1228",
         "planned": "#1c1c0a",
-        "pending_approval": "#1e1a0e",
         "in_progress": "#241508",
         "in_testing": "#0e1e1e",
         "completed": "#0c1e14",
@@ -186,6 +185,13 @@ def ensure_idea_columns(conn):
         "target_date": "TEXT",
         "tags": "TEXT DEFAULT '[]'",
         "is_actual": "INTEGER DEFAULT 0",
+        "process_phases": "TEXT DEFAULT '[]'",
+        "process_notes": "TEXT",
+        "health": "TEXT DEFAULT 'auto'",
+        "hours_saved": "REAL",
+        "money_saved": "REAL",
+        "is_pinned": "INTEGER DEFAULT 0",
+        "estimated_hours": "REAL",
     }
     for col_name, col_type in new_cols.items():
         if col_name not in cols:
@@ -361,6 +367,23 @@ def init_db():
             """
         )
 
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS idea_votes (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                idea_id    INTEGER NOT NULL,
+                user_id    INTEGER NOT NULL,
+                created_at TEXT NOT NULL,
+                UNIQUE(idea_id, user_id),
+                FOREIGN KEY (idea_id) REFERENCES ideas(id) ON DELETE CASCADE,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_votes_idea ON idea_votes(idea_id)"
+        )
+
         existing_admin = conn.execute(
             "SELECT id FROM users WHERE email = ?",
             (ADMIN_EMAIL,),
@@ -386,6 +409,14 @@ def init_db():
                 VALUES ('card_style_config', ?, ?)
                 """,
                 (json.dumps(DEFAULT_CARD_STYLE_CONFIG), now_iso()),
+            )
+
+        if not conn.execute(
+            "SELECT setting_key FROM settings WHERE setting_key = 'hourly_rate'"
+        ).fetchone():
+            conn.execute(
+                "INSERT INTO settings (setting_key, setting_value, updated_at) VALUES ('hourly_rate', '150', ?)",
+                (now_iso(),),
             )
 
         existing_style_row = conn.execute(
@@ -426,12 +457,18 @@ def user_to_dict(row):
     }
 
 
-def idea_to_dict(row, images):
+def idea_to_dict(row, images, vote_count=0, user_has_voted=False):
     try:
         tags = json.loads(row["tags"] or "[]")
     except (TypeError, json.JSONDecodeError):
         tags = []
 
+    try:
+        process_phases = json.loads(row["process_phases"] or "[]")
+    except (TypeError, json.JSONDecodeError):
+        process_phases = []
+
+    row_keys = row.keys()
     return {
         "id": row["id"],
         "title": row["title"],
@@ -450,13 +487,22 @@ def idea_to_dict(row, images):
         "targetDate": row["target_date"],
         "isActual": bool(row["is_actual"]),
         "tags": tags,
+        "processPhases": process_phases,
+        "processNotes": row["process_notes"],
+        "health": (row["health"] if "health" in row_keys else "auto"),
         "createdAt": row["created_at"],
         "updatedAt": row["updated_at"],
         "images": [f"/uploads/{img['file_name']}" for img in images],
+        "hoursSaved": row["hours_saved"] if "hours_saved" in row_keys else None,
+        "moneySaved": row["money_saved"] if "money_saved" in row_keys else None,
+        "isPinned": bool(row["is_pinned"]) if "is_pinned" in row_keys and row["is_pinned"] is not None else False,
+        "estimatedHours": row["estimated_hours"] if "estimated_hours" in row_keys else None,
+        "voteCount": vote_count,
+        "userHasVoted": user_has_voted,
     }
 
 
-def fetch_all_ideas(conn):
+def fetch_all_ideas(conn, user_id=None):
     rows = conn.execute(
         """
         SELECT *
@@ -487,7 +533,32 @@ def fetch_all_ideas(conn):
         for image_row in image_rows:
             image_map[image_row["idea_id"]].append(image_row)
 
-    return [idea_to_dict(row, image_map.get(row["id"], [])) for row in rows]
+    # Bulk-load vote counts and current user's votes
+    vote_counts = {}
+    user_voted_ids = set()
+    if idea_ids:
+        placeholders = ",".join("?" for _ in idea_ids)
+        for vrow in conn.execute(
+            f"SELECT idea_id, COUNT(*) as cnt FROM idea_votes WHERE idea_id IN ({placeholders}) GROUP BY idea_id",
+            idea_ids,
+        ).fetchall():
+            vote_counts[vrow["idea_id"]] = vrow["cnt"]
+        if user_id:
+            for vrow in conn.execute(
+                f"SELECT idea_id FROM idea_votes WHERE user_id = ? AND idea_id IN ({placeholders})",
+                [user_id] + idea_ids,
+            ).fetchall():
+                user_voted_ids.add(vrow["idea_id"])
+
+    return [
+        idea_to_dict(
+            row,
+            image_map.get(row["id"], []),
+            vote_count=vote_counts.get(row["id"], 0),
+            user_has_voted=(row["id"] in user_voted_ids),
+        )
+        for row in rows
+    ]
 
 
 def get_card_style_config(conn):
@@ -731,7 +802,7 @@ def upload_file(filename):
 @login_required
 def list_ideas():
     with get_conn() as conn:
-        ideas = fetch_all_ideas(conn)
+        ideas = fetch_all_ideas(conn, user_id=session.get("user_id"))
     return jsonify({"ideas": ideas})
 
 
@@ -827,6 +898,7 @@ def update_idea(idea_id):
         "assigneeEmail": "assignee_email",
         "startDate": "start_date",
         "targetDate": "target_date",
+        "processNotes": "process_notes",
     }
 
     updates = {}
@@ -838,6 +910,17 @@ def update_idea(idea_id):
     if "isActual" in payload and isinstance(payload["isActual"], bool):
         updates["is_actual"] = 1 if payload["isActual"] else 0
 
+    # isPinned — boolean
+    if "isPinned" in payload and isinstance(payload["isPinned"], bool):
+        updates["is_pinned"] = 1 if payload["isPinned"] else 0
+
+    # Numeric metric fields
+    for api_key, col in [("hoursSaved", "hours_saved"), ("moneySaved", "money_saved"), ("estimatedHours", "estimated_hours")]:
+        if api_key in payload:
+            val = payload[api_key]
+            if val is None or isinstance(val, (int, float)):
+                updates[col] = val
+
     # Handle tags separately (array, not string)
     if "tags" in payload and isinstance(payload["tags"], list):
         cleaned_tags = [
@@ -845,6 +928,27 @@ def update_idea(idea_id):
             if isinstance(t, str) and t.strip()
         ]
         updates["tags"] = json.dumps(sorted(set(cleaned_tags)))
+
+    # Handle processPhases separately (array of phase keys)
+    if "processPhases" in payload and isinstance(payload["processPhases"], list):
+        valid_phases = {
+            "pre_design", "schematic_design", "design_development",
+            "construction_docs", "construction_admin", "post_construction",
+        }
+        cleaned_phases = [
+            p for p in payload["processPhases"]
+            if isinstance(p, str) and p in valid_phases
+        ]
+        # Preserve insertion order; dedupe
+        seen = set()
+        deduped = [p for p in cleaned_phases if not (p in seen or seen.add(p))]
+        updates["process_phases"] = json.dumps(deduped)
+
+    if "health" in payload and isinstance(payload["health"], str):
+        h = payload["health"].strip().lower()
+        if h not in {"auto", "green", "amber", "red"}:
+            return jsonify({"error": "health must be auto, green, amber, or red"}), 400
+        updates["health"] = h
 
     if not updates:
         return jsonify({"error": "No valid update fields provided"}), 400
@@ -908,6 +1012,66 @@ def update_idea(idea_id):
         )
 
     return jsonify({"idea": idea_to_dict(idea_row, image_rows)})
+
+
+@app.post("/api/ideas/<int:idea_id>/vote")
+@login_required
+def toggle_vote(idea_id):
+    user_id = session["user_id"]
+    with get_conn() as conn:
+        existing = conn.execute(
+            "SELECT id FROM idea_votes WHERE idea_id = ? AND user_id = ?",
+            (idea_id, user_id),
+        ).fetchone()
+        if existing:
+            conn.execute(
+                "DELETE FROM idea_votes WHERE idea_id = ? AND user_id = ?",
+                (idea_id, user_id),
+            )
+            user_has_voted = False
+        else:
+            if not conn.execute("SELECT id FROM ideas WHERE id = ?", (idea_id,)).fetchone():
+                return jsonify({"error": "Idea not found"}), 404
+            conn.execute(
+                "INSERT INTO idea_votes (idea_id, user_id, created_at) VALUES (?, ?, ?)",
+                (idea_id, user_id, now_iso()),
+            )
+            user_has_voted = True
+        count = conn.execute(
+            "SELECT COUNT(*) FROM idea_votes WHERE idea_id = ?", (idea_id,)
+        ).fetchone()[0]
+    return jsonify({"voteCount": count, "userHasVoted": user_has_voted})
+
+
+@app.get("/api/settings/hourly-rate")
+@login_required
+def get_hourly_rate():
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT setting_value FROM settings WHERE setting_key = 'hourly_rate'"
+        ).fetchone()
+    rate = float(row["setting_value"]) if row else 150.0
+    return jsonify({"hourlyRate": rate})
+
+
+@app.patch("/api/settings/hourly-rate")
+@admin_required
+def update_hourly_rate():
+    payload = request.get_json(silent=True) or {}
+    rate = payload.get("hourlyRate")
+    if rate is None or not isinstance(rate, (int, float)) or rate < 0:
+        return jsonify({"error": "hourlyRate must be a non-negative number"}), 400
+    with get_conn() as conn:
+        conn.execute(
+            """
+            INSERT INTO settings (setting_key, setting_value, updated_at)
+            VALUES ('hourly_rate', ?, ?)
+            ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value, updated_at = excluded.updated_at
+            """,
+            (str(float(rate)), now_iso()),
+        )
+        log_audit(conn, action="hourly_rate_updated", details={"hourlyRate": rate})
+    return jsonify({"hourlyRate": float(rate)})
 
 
 @app.delete("/api/ideas/<int:idea_id>")
