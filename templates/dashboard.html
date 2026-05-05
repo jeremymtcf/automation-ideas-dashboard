@@ -21,7 +21,7 @@
       <p class="subtitle">Signed in as {{ user_email }}. Manage ideas, users, logs, and settings.</p>
     </div>
     <div>
-      <button class="theme-toggle" id="theme-toggle" type="button" title="Toggle light/dark mode"></button>
+      <button class="theme-toggle" id="theme-toggle" type="button" title="Toggle light/dark mode" aria-label="Toggle light/dark mode"></button>
       <a class="logout-link" href="{{ url_for('logout') }}">Log out</a>
     </div>
   </header>
@@ -88,7 +88,7 @@
   <script>
     (function(){
       var btn=document.getElementById("theme-toggle");
-      function update(){var t=document.documentElement.getAttribute("data-theme")||"light";btn.textContent=t==="dark"?"\u2600\uFE0F":"\uD83C\uDF19";}
+      function update(){var t=document.documentElement.getAttribute("data-theme")||"light";btn.setAttribute("aria-label","Switch to "+(t==="dark"?"light":"dark")+" mode");}
       btn.addEventListener("click",function(){var t=document.documentElement.getAttribute("data-theme")==="dark"?"light":"dark";document.documentElement.setAttribute("data-theme",t);localStorage.setItem("tcf-theme",t);update();});
       update();
     })();

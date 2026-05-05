@@ -1483,26 +1483,32 @@ label { font-size: 14px; }
   width: 36px;
   height: 36px;
   padding: 0;
-  margin: 0;
-  background: var(--surface-2);
+  margin-top: 10px;
+  margin-right: 4px;
+  background-color: transparent;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 16px 16px;
+  color: var(--text-2);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   cursor: pointer;
-  font-size: 18px;
-  line-height: 1;
-  color: var(--muted);
-  transition: color 0.2s, border-color 0.2s, background 0.2s;
-  text-transform: none;
-  letter-spacing: normal;
-  font-family: var(--font-body);
-  vertical-align: middle;
+  transition: border-color 0.15s, background-color 0.15s;
+}
+.theme-toggle:hover {
+  border-color: var(--accent-mid);
+  background-color: var(--accent-lo);
+  transform: none;
 }
 
-.theme-toggle:hover {
-  color: var(--accent);
-  border-color: var(--accent-mid);
-  background: var(--accent-lo);
-  transform: none;
+/* Sun icon — shown in dark mode (click to go light) */
+[data-theme="dark"] .theme-toggle {
+  background-image: url("data:image/svg+xml,%3Csvg width='16' height='16' viewBox='0 0 16 16' fill='none' stroke='%23b0b0ae' stroke-width='1.5' stroke-linecap='round' xmlns='http://www.w3.org/2000/svg'%3E%3Ccircle cx='8' cy='8' r='2.8'/%3E%3Cline x1='8' y1='1' x2='8' y2='2.8'/%3E%3Cline x1='8' y1='13.2' x2='8' y2='15'/%3E%3Cline x1='1' y1='8' x2='2.8' y2='8'/%3E%3Cline x1='13.2' y1='8' x2='15' y2='8'/%3E%3Cline x1='3.2' y1='3.2' x2='4.4' y2='4.4'/%3E%3Cline x1='11.6' y1='11.6' x2='12.8' y2='12.8'/%3E%3Cline x1='12.8' y1='3.2' x2='11.6' y2='4.4'/%3E%3Cline x1='4.4' y1='11.6' x2='3.2' y2='12.8'/%3E%3C/svg%3E");
+}
+
+/* Moon icon — shown in light mode (click to go dark) */
+[data-theme="light"] .theme-toggle {
+  background-image: url("data:image/svg+xml,%3Csvg width='16' height='16' viewBox='0 0 16 16' fill='none' stroke='%234a4a48' stroke-width='1.5' stroke-linecap='round' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M13.5 10.5A6 6 0 0 1 5.5 2.5a6 6 0 1 0 8 8z'/%3E%3C/svg%3E");
 }
 
 /* Light theme adjustments for specific components */
