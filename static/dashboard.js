@@ -392,6 +392,36 @@ createUserForm.addEventListener("submit", async (e) => {
   createUserForm.reset(); userFormStatus.textContent = "User created."; loadUsers(); loadAuditLogs();
 });
 
+// ── Admin drawer ─────────────────────────────────────────
+(function initDrawer() {
+  const drawerBtn = document.getElementById("admin-drawer-btn");
+  const drawer = document.getElementById("admin-drawer");
+  const backdrop = document.getElementById("admin-drawer-backdrop");
+  const closeBtn = document.getElementById("admin-drawer-close");
+  if (!drawerBtn || !drawer) return;
+
+  function openDrawer() {
+    drawer.classList.add("drawer-open");
+    backdrop.classList.add("drawer-open");
+    backdrop.removeAttribute("aria-hidden");
+    closeBtn.focus();
+  }
+
+  function closeDrawer() {
+    drawer.classList.remove("drawer-open");
+    backdrop.classList.remove("drawer-open");
+    backdrop.setAttribute("aria-hidden", "true");
+    drawerBtn.focus();
+  }
+
+  drawerBtn.addEventListener("click", openDrawer);
+  closeBtn.addEventListener("click", closeDrawer);
+  backdrop.addEventListener("click", closeDrawer);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && drawer.classList.contains("drawer-open")) closeDrawer();
+  });
+})();
+
 Promise.all([loadTags(), loadSavedFilters()]).then(() => {
   loadIdeas(); loadUsers(); loadCardStyle(); loadAuditLogs();
 });

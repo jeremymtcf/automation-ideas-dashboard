@@ -22,6 +22,12 @@
     </div>
     <div>
       <button class="theme-toggle" id="theme-toggle" type="button" title="Toggle light/dark mode" aria-label="Toggle light/dark mode"></button>
+      <button class="admin-drawer-btn" id="admin-drawer-btn" type="button" title="Admin settings" aria-label="Admin settings">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="8" cy="8" r="2.2"/>
+          <path d="M8 1v1.5M8 13.5V15M1 8h1.5M13.5 8H15M3.05 3.05l1.06 1.06M11.89 11.89l1.06 1.06M12.95 3.05l-1.06 1.06M4.11 11.89l-1.06 1.06"/>
+        </svg>
+      </button>
       <a class="logout-link" href="{{ url_for('logout') }}">Log out</a>
     </div>
   </header>
@@ -34,56 +40,75 @@
         <div id="board" class="board"></div>
       </section>
     </div>
-    <section class="panel settings-panel">
-      <h2>Card Color Settings</h2>
-      <p class="subtitle">Choose whether cards are color-coded by priority or by status.</p>
-      <form id="card-style-form" class="admin-form">
-        <label>Color by
-          <select name="groupBy" id="style-group-by">
-            <option value="priority">Priority</option>
-            <option value="status">Status</option>
-          </select>
-        </label>
-        <p class="mini-title">Priority colors</p>
-        <div class="color-grid">
-          <label>Critical <input type="color" name="priority_critical" /></label>
-          <label>High <input type="color" name="priority_high" /></label>
-          <label>Medium <input type="color" name="priority_medium" /></label>
-          <label>Low <input type="color" name="priority_low" /></label>
-        </div>
-        <p class="mini-title">Status colors</p>
-        <div class="color-grid">
-          <label>Submitted <input type="color" name="status_submitted" /></label>
-          <label>Ideation <input type="color" name="status_ideation" /></label>
-          <label>Planned <input type="color" name="status_planned" /></label>
-          <label>Pending Approval <input type="color" name="status_pending_approval" /></label>
-          <label>In Progress <input type="color" name="status_in_progress" /></label>
-          <label>In Testing <input type="color" name="status_in_testing" /></label>
-          <label>Completed <input type="color" name="status_completed" /></label>
-          <label>Abandoned <input type="color" name="status_abandoned" /></label>
-        </div>
-        <button type="submit">Save Card Colors</button>
-      </form>
-      <p id="style-status" class="form-status" role="status"></p>
-    </section>
-    <section class="panel user-panel">
-      <h2>User Management</h2>
-      <p class="subtitle">Add users, change role, reset passwords, deactivate/reactivate access.</p>
-      <form id="create-user-form" class="admin-form">
-        <label>Email <input type="email" name="email" required placeholder="user@company.com" /></label>
-        <label>Role <select name="role"><option value="viewer">Viewer</option><option value="admin">Admin</option></select></label>
-        <label>Temporary password <input type="text" name="password" required minlength="8" placeholder="Minimum 8 characters" /></label>
-        <button type="submit">Add User</button>
-      </form>
-      <p id="user-form-status" class="form-status" role="status"></p>
-      <div id="users-list" class="users-list"></div>
-    </section>
-    <section class="panel logs-panel">
-      <h2>Audit Logs</h2>
-      <p class="subtitle">Recent security and management actions.</p>
-      <div id="audit-logs" class="audit-logs"></div>
-    </section>
   </main>
+  <!-- Admin settings drawer -->
+  <div class="admin-drawer-backdrop" id="admin-drawer-backdrop" aria-hidden="true"></div>
+  <aside class="admin-drawer" id="admin-drawer" role="dialog" aria-modal="true" aria-label="Admin Settings">
+    <div class="admin-drawer-header">
+      <span class="admin-drawer-title">Admin Settings</span>
+      <button class="admin-drawer-close" id="admin-drawer-close" type="button" aria-label="Close admin settings">
+        <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+          <line x1="1" y1="1" x2="11" y2="11"/>
+          <line x1="11" y1="1" x2="1" y2="11"/>
+        </svg>
+      </button>
+    </div>
+    <div class="admin-drawer-body">
+
+      <section class="settings-panel">
+        <h2>Card Color Settings</h2>
+        <p class="subtitle">Choose whether cards are color-coded by priority or by status.</p>
+        <form id="card-style-form" class="admin-form">
+          <label>Color by
+            <select name="groupBy" id="style-group-by">
+              <option value="priority">Priority</option>
+              <option value="status">Status</option>
+            </select>
+          </label>
+          <p class="mini-title">Priority colors</p>
+          <div class="color-grid">
+            <label>Critical <input type="color" name="priority_critical" /></label>
+            <label>High <input type="color" name="priority_high" /></label>
+            <label>Medium <input type="color" name="priority_medium" /></label>
+            <label>Low <input type="color" name="priority_low" /></label>
+          </div>
+          <p class="mini-title">Status colors</p>
+          <div class="color-grid">
+            <label>Submitted <input type="color" name="status_submitted" /></label>
+            <label>Ideation <input type="color" name="status_ideation" /></label>
+            <label>Planned <input type="color" name="status_planned" /></label>
+            <label>Pending Approval <input type="color" name="status_pending_approval" /></label>
+            <label>In Progress <input type="color" name="status_in_progress" /></label>
+            <label>In Testing <input type="color" name="status_in_testing" /></label>
+            <label>Completed <input type="color" name="status_completed" /></label>
+            <label>Abandoned <input type="color" name="status_abandoned" /></label>
+          </div>
+          <button type="submit">Save Card Colors</button>
+        </form>
+        <p id="style-status" class="form-status" role="status"></p>
+      </section>
+
+      <section class="user-panel">
+        <h2>User Management</h2>
+        <p class="subtitle">Add users, change role, reset passwords, deactivate/reactivate access.</p>
+        <form id="create-user-form" class="admin-form">
+          <label>Email <input type="email" name="email" required placeholder="user@company.com" /></label>
+          <label>Role <select name="role"><option value="viewer">Viewer</option><option value="admin">Admin</option></select></label>
+          <label>Temporary password <input type="text" name="password" required minlength="8" placeholder="Minimum 8 characters" /></label>
+          <button type="submit">Add User</button>
+        </form>
+        <p id="user-form-status" class="form-status" role="status"></p>
+        <div id="users-list" class="users-list"></div>
+      </section>
+
+      <section class="logs-panel">
+        <h2>Audit Logs</h2>
+        <p class="subtitle">Recent security and management actions.</p>
+        <div id="audit-logs" class="audit-logs"></div>
+      </section>
+
+    </div>
+  </aside>
   <script type="module" src="{{ url_for('static', filename='dashboard.js') }}"></script>
   <script>
     (function(){
