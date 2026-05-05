@@ -144,7 +144,6 @@ export function createViewTabs(container, onSwitch) {
   const tabs = [
     { mode: "board", label: "Board" },
     { mode: "timeline", label: "Timeline" },
-    { mode: "workflow", label: "Workflow" },
     { mode: "progress", label: "Progress" },
     { mode: "executive", label: "Executive" },
   ];
@@ -349,7 +348,7 @@ export function createFilterBar(container, {
 
   const filterToggle = document.createElement("button");
   filterToggle.type = "button";
-  filterToggle.className = "filter-toggle-btn";
+  filterToggle.className = "filter-toggle-btn filter-toggle-open";
   filterToggle.textContent = "Filters";
 
   const filterBadge = document.createElement("span");
@@ -360,7 +359,7 @@ export function createFilterBar(container, {
   container.appendChild(filterToggleRow);
 
   const filterPanel = document.createElement("div");
-  filterPanel.className = "filter-panel hidden";
+  filterPanel.className = "filter-panel";
 
   filterToggle.addEventListener("click", () => {
     filterPanel.classList.toggle("hidden");
