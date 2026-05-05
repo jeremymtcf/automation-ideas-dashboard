@@ -383,6 +383,25 @@ h3 { margin: 0; font-size: 13px; }
   word-break: break-word;
   hyphens: auto;
   -webkit-hyphens: auto;
+  cursor: pointer;
+  user-select: none;
+}
+.col-heading-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.column-chevron {
+  color: var(--muted);
+  flex-shrink: 0;
+  transition: transform 0.2s ease;
+  margin-left: 4px;
+}
+.column.column-collapsed .column-chevron {
+  transform: rotate(-90deg);
+}
+.column:not(.column-abandoned).column-collapsed .card-list {
+  display: none;
 }
 
 /* Status color on column header label — all 8 statuses */

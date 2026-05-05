@@ -731,8 +731,24 @@ export function renderBoard(container, ideas, {
     else items = sorted.filter((i) => i.status === gk);
 
     count.textContent = String(items.length);
-    heading.textContent = groupLabels[gk] || gk;
-    heading.appendChild(count);
+    const colLeft = document.createElement("span");
+    colLeft.className = "col-heading-left";
+    colLeft.textContent = groupLabels[gk] || gk;
+    colLeft.appendChild(count);
+    const chevron = document.createElement("span");
+    chevron.className = "column-chevron";
+    const chevronSvg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    chevronSvg.setAttribute("width", "10"); chevronSvg.setAttribute("height", "10");
+    chevronSvg.setAttribute("viewBox", "0 0 10 10"); chevronSvg.setAttribute("fill", "none");
+    chevronSvg.setAttribute("stroke", "currentColor"); chevronSvg.setAttribute("stroke-width", "1.6");
+    chevronSvg.setAttribute("stroke-linecap", "round"); chevronSvg.setAttribute("stroke-linejoin", "round");
+    chevronSvg.setAttribute("aria-hidden", "true");
+    const poly = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
+    poly.setAttribute("points", "2,3 5,7 8,3");
+    chevronSvg.appendChild(poly);
+    chevron.appendChild(chevronSvg);
+    heading.appendChild(colLeft);
+    heading.appendChild(chevron);
 
     items.forEach((idea) => {
       const card = createCollapsedCard(idea, { editable, onClick: onCardClick, onVote });
@@ -794,6 +810,7 @@ export function renderBoard(container, ideas, {
       heading.style.cursor = "pointer";
       heading.addEventListener("click", toggle);
     } else {
+      heading.addEventListener("click", () => { col.classList.toggle("column-collapsed"); });
       col.appendChild(heading);
       col.appendChild(list);
     }
