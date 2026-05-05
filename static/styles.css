@@ -3045,6 +3045,95 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
   .exec-action-row > span:nth-child(5) { display: none; }
 }
 
+/* ── Progress Feed ───────────────────────────────────────── */
+.exec-feed {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding-left: var(--sp-2);
+  border-left: 2px solid var(--border);
+  margin-left: var(--sp-3);
+}
+.exec-feed-day {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: var(--sp-4) 0 var(--sp-2) var(--sp-4);
+  position: relative;
+}
+.exec-feed-day::before {
+  content: "";
+  position: absolute;
+  left: calc(-1 * var(--sp-2) - 5px);
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--border-hi);
+  transform: translateY(-50%);
+}
+.exec-feed-entry {
+  display: flex;
+  gap: var(--sp-3);
+  align-items: flex-start;
+  padding: var(--sp-2) 0 var(--sp-2) var(--sp-4);
+  position: relative;
+}
+.exec-feed-dot {
+  position: absolute;
+  left: calc(-1 * var(--sp-2) - 4px);
+  top: calc(var(--sp-2) + 6px);
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-mid);
+  flex-shrink: 0;
+}
+.exec-feed-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  flex: 1;
+  min-width: 0;
+}
+.exec-feed-idea-chip {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
+  border-radius: 4px;
+  padding: 1px 6px;
+  align-self: flex-start;
+}
+.exec-feed-idea-chip:hover { background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.exec-feed-content {
+  font-size: 13px;
+  color: var(--text);
+  line-height: 1.5;
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.exec-feed-meta {
+  display: flex;
+  gap: var(--sp-3);
+  align-items: center;
+}
+.exec-feed-author {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-2);
+}
+.exec-feed-time {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+
 /* ── Lightbox metrics grid ───────────────────────────────── */
 .lightbox-metric-grid {
   display: grid;

@@ -1566,6 +1566,33 @@ def delete_note(note_id):
     return jsonify({"ok": True})
 
 
+@app.get("/api/notes/feed")
+@login_required
+def notes_feed():
+    limit = min(int(request.args.get("limit", 100)), 500)
+    with get_conn() as conn:
+        rows = conn.execute(
+            """SELECT n.id, n.idea_id, n.content, n.author_email, n.created_at,
+                      i.title AS idea_title
+               FROM idea_notes n
+               JOIN ideas i ON i.id = n.idea_id
+               ORDER BY n.created_at DESC
+               LIMIT ?""",
+            (limit,),
+        ).fetchall()
+    return jsonify({"notes": [
+        {
+            "id": r["id"],
+            "ideaId": r["idea_id"],
+            "ideaTitle": r["idea_title"],
+            "content": r["content"],
+            "authorEmail": r["author_email"],
+            "createdAt": r["created_at"],
+        }
+        for r in rows
+    ]})
+
+
 @app.get("/api/notes/bulk")
 def list_all_notes():
     with get_conn() as conn:

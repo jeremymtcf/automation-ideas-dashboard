@@ -17,7 +17,7 @@ const auditLogsEl = document.getElementById("audit-logs");
 const cardStyleForm = document.getElementById("card-style-form");
 const styleStatus = document.getElementById("style-status");
 
-let ideas = [], users = [], allTags = [], savedFilters = [];
+let ideas = [], users = [], allTags = [], savedFilters = [], feedNotes = [];
 let currentFilter = { groupBy: "status", viewMode: "executive" };
 let hourlyRate = 150;
 
@@ -166,7 +166,7 @@ async function refresh(fs) {
     });
   } else if (currentFilter.viewMode === "executive") {
     boardEl.classList.remove("board-updating");
-    renderExecutive(boardEl, ideas, { onCardClick: handleCardClick, onVote: handleVote, hourlyRate });
+    renderExecutive(boardEl, ideas, { onCardClick: handleCardClick, onVote: handleVote, hourlyRate, feedNotes });
   } else {
     requestAnimationFrame(() => {
       renderBoard(boardEl, filtered, {
@@ -240,10 +240,18 @@ function rebuildFilters() {
   });
 }
 
+async function loadFeedNotes() {
+  try {
+    const r = await fetch(API_BASE + "/api/notes/feed");
+    if (r.ok) feedNotes = (await r.json()).notes || [];
+  } catch {}
+}
+
 async function loadIdeas() {
   const [ideasRes, rateRes] = await Promise.all([
     fetch(API_BASE + "/api/ideas"),
     fetch(API_BASE + "/api/settings/hourly-rate"),
+    loadFeedNotes(),
   ]);
   if (!ideasRes.ok) return;
   ideas = (await ideasRes.json()).ideas || [];

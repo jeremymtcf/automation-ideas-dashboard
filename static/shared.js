@@ -2455,7 +2455,7 @@ function _section_header(text) {
   return hdr;
 }
 
-export function renderExecutive(container, ideas, { onCardClick, onVote, hourlyRate = 150 } = {}) {
+export function renderExecutive(container, ideas, { onCardClick, onVote, hourlyRate = 150, feedNotes = [] } = {}) {
   container.textContent = "";
   container.className = "exec-container";
 
@@ -2803,6 +2803,96 @@ export function renderExecutive(container, ideas, { onCardClick, onVote, hourlyR
   }
 
   container.insertBefore(actionSec, peopleSec);
+
+  // ── Progress Feed ──
+  const feedSec = document.createElement("div");
+  feedSec.className = "exec-section";
+  feedSec.appendChild(_section_header("Progress Feed"));
+
+  if (feedNotes.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "exec-empty";
+    empty.textContent = "No notes recorded yet.";
+    feedSec.appendChild(empty);
+  } else {
+    const feed = document.createElement("div");
+    feed.className = "exec-feed";
+
+    // Group notes by calendar day
+    const byDay = [];
+    let lastDay = null;
+    feedNotes.forEach((note) => {
+      const dayKey = note.createdAt ? note.createdAt.slice(0, 10) : "unknown";
+      if (dayKey !== lastDay) {
+        lastDay = dayKey;
+        byDay.push({ dayKey, notes: [] });
+      }
+      byDay[byDay.length - 1].notes.push(note);
+    });
+
+    byDay.forEach(({ dayKey, notes: dayNotes }) => {
+      const dayHeader = document.createElement("div");
+      dayHeader.className = "exec-feed-day";
+      dayHeader.textContent = dayKey !== "unknown"
+        ? new Date(dayKey + "T12:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" })
+        : "Unknown date";
+      feed.appendChild(dayHeader);
+
+      dayNotes.forEach((note) => {
+        const entry = document.createElement("div");
+        entry.className = "exec-feed-entry";
+
+        const dot = document.createElement("span");
+        dot.className = "exec-feed-dot";
+        entry.appendChild(dot);
+
+        const body = document.createElement("div");
+        body.className = "exec-feed-body";
+
+        const ideaChip = document.createElement("span");
+        ideaChip.className = "exec-feed-idea-chip";
+        ideaChip.textContent = note.ideaTitle || "Untitled";
+        if (onCardClick) {
+          ideaChip.style.cursor = "pointer";
+          ideaChip.addEventListener("click", () => {
+            const idea = ideas.find((i) => i.id === note.ideaId);
+            if (idea) onCardClick(idea);
+          });
+        }
+        body.appendChild(ideaChip);
+
+        const content = document.createElement("p");
+        content.className = "exec-feed-content";
+        content.textContent = note.content;
+        body.appendChild(content);
+
+        const meta = document.createElement("div");
+        meta.className = "exec-feed-meta";
+        if (note.authorEmail) {
+          const author = document.createElement("span");
+          author.className = "exec-feed-author";
+          author.textContent = note.authorEmail.split("@")[0];
+          meta.appendChild(author);
+        }
+        if (note.createdAt) {
+          const time = document.createElement("time");
+          time.className = "exec-feed-time";
+          const d = new Date(note.createdAt);
+          time.textContent = isNaN(d.getTime()) ? "" : d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+          time.dateTime = note.createdAt;
+          meta.appendChild(time);
+        }
+        body.appendChild(meta);
+
+        entry.appendChild(body);
+        feed.appendChild(entry);
+      });
+    });
+
+    feedSec.appendChild(feed);
+  }
+
+  container.insertBefore(feedSec, peopleSec);
 }
 
 // ── Undo toast ───────────────────────────────────────────
