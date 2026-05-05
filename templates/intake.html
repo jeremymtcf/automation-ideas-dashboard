@@ -19,9 +19,11 @@
       <p class="eyebrow">TCF Design Technology</p>
       <h1>Submit an AI Automation Idea</h1>
       <p class="subtitle">Only your name is required. Everything else is optional.</p>
-      <button class="theme-toggle" id="theme-toggle" type="button" title="Toggle light/dark mode" aria-label="Toggle light/dark mode"></button>
-      <a class="admin-link" href="{{ url_for('view_board') }}">See what other ideas we're working on</a>
-      <a class="admin-link" href="{{ url_for('login') }}">Admin Login</a>
+      <div class="topbar-actions">
+        <button class="theme-toggle" id="theme-toggle" type="button" title="Toggle light/dark mode" aria-label="Toggle light/dark mode"></button>
+        <a class="admin-link" href="{{ url_for('view_board') }}">See what other ideas we're working on</a>
+        <a class="admin-link" href="{{ url_for('login') }}">Admin Login</a>
+      </div>
     </header>
 
     <section class="panel intake-form-panel">
