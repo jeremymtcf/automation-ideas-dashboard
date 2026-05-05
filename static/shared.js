@@ -136,7 +136,7 @@ export function formatDateTime(isoString) {
 }
 
 // ── View tabs ────────────────────────────────────────────
-export function createViewTabs(container, onSwitch) {
+export function createViewTabs(container, onSwitch, { hideModes = [] } = {}) {
   container.textContent = "";
   const tabBar = document.createElement("div");
   tabBar.className = "view-tabs";
@@ -146,7 +146,7 @@ export function createViewTabs(container, onSwitch) {
     { mode: "timeline", label: "Timeline" },
     { mode: "progress", label: "Progress" },
     { mode: "executive", label: "Dashboard" },
-  ];
+  ].filter(t => !hideModes.includes(t.mode));
 
   const buttons = tabs.map(({ mode, label }, i) => {
     const btn = document.createElement("button");
@@ -2707,6 +2707,102 @@ export function renderExecutive(container, ideas, { onCardClick, onVote, hourlyR
   });
 
   container.appendChild(peopleSec);
+
+  // ── Action Needed ──
+  const HEALTH_RANK = { red: 0, amber: 1, green: 2 };
+  const PRIORITY_RANK = { critical: 0, high: 1, medium: 2, low: 3 };
+
+  const actionIdeas = ideas
+    .filter((i) => ACTIVE_POOL.has(i.status))
+    .sort((a, b) => {
+      const ha = HEALTH_RANK[effectiveHealth(a)] ?? 2;
+      const hb = HEALTH_RANK[effectiveHealth(b)] ?? 2;
+      if (ha !== hb) return ha - hb;
+      const pa = PRIORITY_RANK[normalize(a.priority)] ?? 9;
+      const pb = PRIORITY_RANK[normalize(b.priority)] ?? 9;
+      return pa - pb;
+    });
+
+  const actionSec = document.createElement("div");
+  actionSec.className = "exec-section";
+  actionSec.appendChild(_section_header("Action Needed"));
+
+  if (actionIdeas.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "exec-empty";
+    empty.textContent = "No active ideas.";
+    actionSec.appendChild(empty);
+  } else {
+    const table = document.createElement("div");
+    table.className = "exec-action-table";
+
+    const thead = document.createElement("div");
+    thead.className = "exec-action-thead";
+    ["Idea", "Urgency", "Est. Impact", "Assignee", "Status"].forEach((col) => {
+      const th = document.createElement("span");
+      th.className = "exec-action-th";
+      th.textContent = col;
+      thead.appendChild(th);
+    });
+    table.appendChild(thead);
+
+    actionIdeas.forEach((idea) => {
+      const row = document.createElement("div");
+      row.className = "exec-action-row";
+
+      // Idea title
+      const titleEl = document.createElement("span");
+      titleEl.className = "exec-action-title";
+      titleEl.textContent = idea.title || "Untitled";
+      if (onCardClick) {
+        titleEl.style.cursor = "pointer";
+        titleEl.addEventListener("click", () => onCardClick(idea));
+      }
+      row.appendChild(titleEl);
+
+      // Urgency: health dot + priority
+      const urgencyEl = document.createElement("span");
+      urgencyEl.className = "exec-action-urgency";
+      const dot = document.createElement("span");
+      dot.className = "health-dot";
+      dot.dataset.health = effectiveHealth(idea);
+      const pri = document.createElement("span");
+      pri.className = "priority-pill";
+      pri.textContent = idea.priority || "Medium";
+      pri.dataset.priority = normalize(idea.priority || "medium");
+      urgencyEl.appendChild(dot);
+      urgencyEl.appendChild(pri);
+      row.appendChild(urgencyEl);
+
+      // Est. Impact
+      const impactEl = document.createElement("span");
+      impactEl.className = "exec-action-impact";
+      const impactVal = idea.moneySaved != null
+        ? idea.moneySaved
+        : (idea.estimatedHours || 0) * hourlyRate;
+      impactEl.textContent = impactVal > 0 ? _fmt_currency(impactVal) : "—";
+      row.appendChild(impactEl);
+
+      // Assignee
+      const assigneeEl = document.createElement("span");
+      assigneeEl.className = "exec-action-assignee";
+      assigneeEl.textContent = idea.assigneeEmail ? idea.assigneeEmail.split("@")[0] : "—";
+      if (idea.assigneeEmail) assigneeEl.title = idea.assigneeEmail;
+      row.appendChild(assigneeEl);
+
+      // Status
+      const statusEl = document.createElement("span");
+      statusEl.className = "exec-status-pill";
+      statusEl.textContent = STATUS_LABELS[idea.status] || idea.status;
+      row.appendChild(statusEl);
+
+      table.appendChild(row);
+    });
+
+    actionSec.appendChild(table);
+  }
+
+  container.insertBefore(actionSec, peopleSec);
 }
 
 // ── Undo toast ───────────────────────────────────────────

@@ -2983,6 +2983,68 @@ input[type="date"]::-webkit-calendar-picker-indicator:hover {
   padding: var(--sp-4) 0;
 }
 
+/* ── Action Needed table ─────────────────────────────────── */
+.exec-action-table {
+  display: grid;
+  grid-template-columns: 1fr auto auto auto auto;
+  gap: 0;
+  width: 100%;
+}
+.exec-action-thead {
+  display: contents;
+}
+.exec-action-th {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 0 var(--sp-3) var(--sp-2);
+  border-bottom: 1px solid var(--border);
+}
+.exec-action-th:first-child { padding-left: 0; }
+.exec-action-row {
+  display: contents;
+}
+.exec-action-row > span {
+  display: flex;
+  align-items: center;
+  padding: var(--sp-2) var(--sp-3);
+  border-bottom: 1px solid var(--border-lo);
+  font-size: 13px;
+}
+.exec-action-row:last-child > span { border-bottom: none; }
+.exec-action-row:hover > span { background: var(--surface-2); }
+.exec-action-title {
+  font-family: var(--font-ui);
+  color: var(--text);
+  padding-left: 0 !important;
+  gap: 6px;
+}
+.exec-action-urgency {
+  gap: 6px;
+  white-space: nowrap;
+}
+.exec-action-impact {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.exec-action-assignee {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+@media (max-width: 640px) {
+  .exec-action-table { grid-template-columns: 1fr auto auto; }
+  .exec-action-th:nth-child(4),
+  .exec-action-row > span:nth-child(4),
+  .exec-action-th:nth-child(5),
+  .exec-action-row > span:nth-child(5) { display: none; }
+}
+
 /* ── Lightbox metrics grid ───────────────────────────────── */
 .lightbox-metric-grid {
   display: grid;

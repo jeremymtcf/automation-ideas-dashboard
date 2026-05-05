@@ -18,7 +18,7 @@ const cardStyleForm = document.getElementById("card-style-form");
 const styleStatus = document.getElementById("style-status");
 
 let ideas = [], users = [], allTags = [], savedFilters = [];
-let currentFilter = { groupBy: "status", viewMode: "board" };
+let currentFilter = { groupBy: "status", viewMode: "executive" };
 let hourlyRate = 150;
 
 async function deleteIdea(id) {
