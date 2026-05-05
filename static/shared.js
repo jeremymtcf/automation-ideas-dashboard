@@ -142,10 +142,10 @@ export function createViewTabs(container, onSwitch, { hideModes = [] } = {}) {
   tabBar.className = "view-tabs";
 
   const tabs = [
+    { mode: "executive", label: "Dashboard" },
     { mode: "board", label: "Board" },
     { mode: "timeline", label: "Timeline" },
     { mode: "progress", label: "Progress" },
-    { mode: "executive", label: "Dashboard" },
   ].filter(t => !hideModes.includes(t.mode));
 
   const buttons = tabs.map(({ mode, label }, i) => {
