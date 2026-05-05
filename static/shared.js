@@ -145,7 +145,7 @@ export function createViewTabs(container, onSwitch) {
     { mode: "board", label: "Board" },
     { mode: "timeline", label: "Timeline" },
     { mode: "progress", label: "Progress" },
-    { mode: "executive", label: "Executive" },
+    { mode: "executive", label: "Dashboard" },
   ];
 
   const buttons = tabs.map(({ mode, label }, i) => {
