@@ -740,7 +740,11 @@ export function renderBoard(container, ideas, {
     items.forEach((idea) => {
       const card = createCollapsedCard(idea, { editable, onClick: onCardClick, onVote });
       if (editable) {
-        card.addEventListener("dragstart", () => { container._draggingId = idea.id; card.classList.add("dragging"); });
+        card.addEventListener("dragstart", () => {
+          container._draggingId = idea.id;
+          container._draggingPrevStatus = idea.status;
+          card.classList.add("dragging");
+        });
         card.addEventListener("dragend", () => { container._draggingId = null; card.classList.remove("dragging"); });
       }
       list.appendChild(card);
@@ -752,10 +756,8 @@ export function renderBoard(container, ideas, {
       col.addEventListener("drop", (e) => {
         e.preventDefault(); col.classList.remove("drag-target");
         if (container._draggingId) {
-          if (gk === "abandoned") {
-            if (!confirm("Move this idea to Abandoned? This marks it as dropped.")) return;
-          }
-          onStatusChange(container._draggingId, gk);
+          const prevStatus = container._draggingPrevStatus || null;
+          onStatusChange(container._draggingId, gk, prevStatus);
         }
       });
     }
@@ -2699,4 +2701,46 @@ export function renderExecutive(container, ideas, { onCardClick, onVote, hourlyR
   });
 
   container.appendChild(peopleSec);
+}
+
+// ── Undo toast ───────────────────────────────────────────
+let _toastTimer = null;
+let _toastEl = null;
+
+export function showUndoToast(message, onUndo, timeout = 5000) {
+  // Dismiss any existing toast first
+  if (_toastEl) {
+    clearTimeout(_toastTimer);
+    _toastEl.remove();
+    _toastEl = null;
+  }
+
+  const toast = document.createElement("div");
+  toast.className = "undo-toast";
+  toast.setAttribute("role", "status");
+  toast.setAttribute("aria-live", "polite");
+
+  const msgEl = document.createElement("span");
+  msgEl.className = "undo-toast-msg";
+  msgEl.textContent = message;
+
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "undo-toast-btn";
+  btn.textContent = "Undo";
+  btn.addEventListener("click", () => { dismiss(); onUndo(); });
+
+  toast.appendChild(msgEl);
+  toast.appendChild(btn);
+  document.body.appendChild(toast);
+  _toastEl = toast;
+
+  function dismiss() {
+    clearTimeout(_toastTimer);
+    if (_toastEl === toast) _toastEl = null;
+    toast.classList.add("toast-exit");
+    toast.addEventListener("animationend", () => toast.remove(), { once: true });
+  }
+
+  _toastTimer = setTimeout(dismiss, timeout);
 }

@@ -1,6 +1,7 @@
 import {
   applyFilters, createFilterBar, createViewTabs, renderProgressBar,
-  renderBoard, renderTimeline, openLightbox,
+  renderBoard, renderTimeline, renderWorkflow, renderProgress, renderExecutive, openLightbox,
+  showUndoToast, STATUS_LABELS,
 } from "./shared.js";
 
 const API_BASE = window.APP_ROOT || "";
@@ -18,6 +19,7 @@ const styleStatus = document.getElementById("style-status");
 
 let ideas = [], users = [], allTags = [], savedFilters = [];
 let currentFilter = { groupBy: "status", viewMode: "board" };
+let hourlyRate = 150;
 
 async function deleteIdea(id) {
   const r = await fetch(API_BASE + "/api/ideas/" + id, { method: "DELETE" });
@@ -87,10 +89,14 @@ async function loadDependencies() {
 async function refresh(fs) {
   if (fs) currentFilter = fs;
   const filtered = applyFilters(ideas, currentFilter);
-  renderProgressBar(progressBarEl, filtered);
+  const isExec = currentFilter.viewMode === "executive";
+
+  filterBarEl.style.display = isExec ? "none" : "";
+  progressBarEl.style.display = isExec ? "none" : "";
+  if (!isExec) renderProgressBar(progressBarEl, filtered);
 
   const groupBy = filterBarEl.querySelector(".filter-group-by");
-  if (groupBy) groupBy.style.display = currentFilter.viewMode === "timeline" ? "none" : "";
+  if (groupBy) groupBy.style.display = currentFilter.viewMode === "board" ? "" : "none";
 
   boardEl.classList.add("board-updating");
   if (currentFilter.viewMode === "timeline") {
@@ -139,12 +145,47 @@ async function refresh(fs) {
       });
       requestAnimationFrame(() => boardEl.classList.remove("board-updating"));
     });
+  } else if (currentFilter.viewMode === "workflow") {
+    requestAnimationFrame(() => {
+      renderWorkflow(boardEl, filtered, {
+        editable: true,
+        onCardClick: handleCardClick,
+        onUpdatePhases: async (id, phases) => {
+          if (await patchIdea(id, { processPhases: phases })) loadAuditLogs();
+        },
+        onUpdateNotes: async (id, notes) => {
+          if (await patchIdea(id, { processNotes: notes })) loadAuditLogs();
+        },
+      });
+      requestAnimationFrame(() => boardEl.classList.remove("board-updating"));
+    });
+  } else if (currentFilter.viewMode === "progress") {
+    requestAnimationFrame(() => {
+      renderProgress(boardEl, filtered, { onCardClick: handleCardClick });
+      requestAnimationFrame(() => boardEl.classList.remove("board-updating"));
+    });
+  } else if (currentFilter.viewMode === "executive") {
+    boardEl.classList.remove("board-updating");
+    renderExecutive(boardEl, ideas, { onCardClick: handleCardClick, onVote: handleVote, hourlyRate });
   } else {
     requestAnimationFrame(() => {
       renderBoard(boardEl, filtered, {
         groupBy: currentFilter.groupBy || "status", editable: true,
         onCardClick: handleCardClick,
-        onStatusChange: async (id, status) => { if (await patchIdea(id, { status })) loadAuditLogs(); },
+        onVote: handleVote,
+        onStatusChange: async (id, status, prevStatus) => {
+          if (await patchIdea(id, { status })) {
+            loadAuditLogs();
+            if (prevStatus !== null && prevStatus !== status) {
+              showUndoToast(
+                "Moved to " + (STATUS_LABELS[status] || status),
+                async () => {
+                  if (await patchIdea(id, { status: prevStatus })) loadAuditLogs();
+                }
+              );
+            }
+          }
+        },
       });
       requestAnimationFrame(() => boardEl.classList.remove("board-updating"));
     });
@@ -154,6 +195,18 @@ async function refresh(fs) {
 function handleViewSwitch(mode) {
   currentFilter.viewMode = mode;
   refresh();
+}
+
+async function handleVote(ideaId) {
+  const r = await fetch(API_BASE + "/api/ideas/" + ideaId + "/vote", { method: "POST" });
+  if (!r.ok) return null;
+  const data = await r.json();
+  const idx = ideas.findIndex((i) => i.id === ideaId);
+  if (idx >= 0) {
+    ideas[idx].voteCount = data.voteCount;
+    ideas[idx].userHasVoted = data.userHasVoted;
+  }
+  return data;
 }
 
 async function patchIdea(id, patch) {
@@ -188,8 +241,13 @@ function rebuildFilters() {
 }
 
 async function loadIdeas() {
-  const r = await fetch(API_BASE + "/api/ideas"); if (!r.ok) return;
-  ideas = (await r.json()).ideas || [];
+  const [ideasRes, rateRes] = await Promise.all([
+    fetch(API_BASE + "/api/ideas"),
+    fetch(API_BASE + "/api/settings/hourly-rate"),
+  ]);
+  if (!ideasRes.ok) return;
+  ideas = (await ideasRes.json()).ideas || [];
+  if (rateRes.ok) hourlyRate = (await rateRes.json()).hourlyRate ?? 150;
   createViewTabs(viewTabsEl, handleViewSwitch);
   rebuildFilters(); refresh(currentFilter);
 }
