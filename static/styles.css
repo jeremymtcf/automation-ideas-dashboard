@@ -182,7 +182,7 @@ h3 { margin: 0; font-size: 13px; }
   display: flex;
   align-items: center;
   gap: 8px;
-  padding-top: 10px;
+  align-self: flex-end;
 }
 
 /* ── Dashboard layout ───────────────────────────── */
