@@ -956,6 +956,29 @@ button:active {
 .filter-row { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; margin-bottom: var(--sp-2); }
 .filter-search { flex: 1; min-width: 220px; font-size: 13px; padding: 7px 12px; }
 .filter-group-by, .filter-preset { font-size: 13px; padding: 7px 30px 7px 10px; min-width: 160px; }
+/* ── Filter preset inline save ── */
+.filter-preset-save-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: var(--sp-2);
+  animation: fade-up 0.2s cubic-bezier(0.16,1,0.3,1) both;
+}
+.filter-preset-save-row input[type="text"] {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  padding: 7px 12px;
+  margin-top: 0;
+}
+.filter-preset-save-row .mini-button {
+  margin-top: 0;
+  flex-shrink: 0;
+}
+.filter-preset-save-row .filter-clear-btn {
+  margin-top: 0;
+  flex-shrink: 0;
+}
 .filter-row-2 select, .filter-row-2 input[type="date"] { font-size: 13px; padding: 7px 30px 7px 10px; min-width: 130px; width: auto; margin-top: 0; }
 .filter-date { max-width: 150px; }
 .filter-multiselect { position: relative; }

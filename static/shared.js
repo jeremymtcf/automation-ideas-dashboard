@@ -30,6 +30,45 @@ export const STATUS_COLORS = {
   abandoned: "#e05555",
 };
 
+// ── Workflow phases (project delivery process) ───────────
+export const PHASE_ORDER = [
+  "pre_design", "schematic_design", "design_development",
+  "construction_docs", "construction_admin", "post_construction",
+];
+
+export const PHASE_LABELS = {
+  pre_design: "Pre-Design",
+  schematic_design: "Schematic Design",
+  design_development: "Design Development",
+  construction_docs: "Construction Docs",
+  construction_admin: "Construction Admin",
+  post_construction: "Post Construction",
+};
+
+// Mirrors the reference workflow image's phase ribbon palette.
+export const PHASE_COLORS = {
+  pre_design: "#5a3a3a",
+  schematic_design: "#e35a4a",
+  design_development: "#f0a040",
+  construction_docs: "#5cb878",
+  construction_admin: "#4a90d8",
+  post_construction: "#2a2a2a",
+};
+
+// ── Progress / RAG health ─────────────────────────────────
+export const STAGE_ORDER = ["pipeline", "active", "done"];
+
+export const STATUS_TO_STAGE = {
+  submitted: "pipeline",
+  ideation: "pipeline",
+  planned: "pipeline",
+  in_progress: "active",
+  pending_approval: "active",
+  in_testing: "active",
+  completed: "done",
+  abandoned: "done",
+};
+
 export function normalize(value) {
   return (value || "").toString().trim().toLowerCase();
 }
@@ -60,6 +99,28 @@ export function sortIdeas(list) {
   });
 }
 
+export function computeAutoHealth(idea) {
+  if (idea.status === "completed" || idea.status === "abandoned") return "green";
+  const now = Date.now();
+  if (idea.targetDate) {
+    const target = new Date(idea.targetDate).getTime();
+    if (!isNaN(target)) {
+      if (target < now) return "red";
+      if (target - now < 7 * 24 * 60 * 60 * 1000) return "amber";
+    }
+  }
+  if (idea.updatedAt) {
+    const updated = new Date(idea.updatedAt).getTime();
+    if (!isNaN(updated) && now - updated > 30 * 24 * 60 * 60 * 1000) return "amber";
+  }
+  return "green";
+}
+
+export function effectiveHealth(idea) {
+  const h = (idea.health || "auto").toLowerCase();
+  return h === "auto" ? computeAutoHealth(idea) : h;
+}
+
 export function formatDate(isoString) {
   if (!isoString) return "";
   const d = new Date(isoString);
@@ -83,27 +144,32 @@ export function createViewTabs(container, onSwitch) {
   const tabBar = document.createElement("div");
   tabBar.className = "view-tabs";
 
-  const boardTab = document.createElement("button");
-  boardTab.type = "button";
-  boardTab.className = "view-tab view-tab-active";
-  boardTab.textContent = "Board";
+  const tabs = [
+    { mode: "board", label: "Board" },
+    { mode: "timeline", label: "Timeline" },
+    { mode: "workflow", label: "Workflow" },
+    { mode: "progress", label: "Progress" },
+    { mode: "executive", label: "Executive" },
+  ];
 
-  const timelineTab = document.createElement("button");
-  timelineTab.type = "button";
-  timelineTab.className = "view-tab";
-  timelineTab.textContent = "Timeline";
+  const buttons = tabs.map(({ mode, label }, i) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "view-tab" + (i === 0 ? " view-tab-active" : "");
+    btn.textContent = label;
+    btn.dataset.mode = mode;
+    return btn;
+  });
 
   function setActive(mode) {
-    boardTab.classList.toggle("view-tab-active", mode === "board");
-    timelineTab.classList.toggle("view-tab-active", mode === "timeline");
+    buttons.forEach((b) => b.classList.toggle("view-tab-active", b.dataset.mode === mode));
     onSwitch(mode);
   }
 
-  boardTab.addEventListener("click", () => setActive("board"));
-  timelineTab.addEventListener("click", () => setActive("timeline"));
-
-  tabBar.appendChild(boardTab);
-  tabBar.appendChild(timelineTab);
+  buttons.forEach((b) => {
+    b.addEventListener("click", () => setActive(b.dataset.mode));
+    tabBar.appendChild(b);
+  });
   container.appendChild(tabBar);
 }
 
@@ -223,9 +289,48 @@ export function createFilterBar(container, {
     });
     presetSel.addEventListener("change", () => {
       if (presetSel.value === "__save__") {
-        const name = prompt("Filter preset name:");
-        if (name) onSaveFilter(name, { ...state });
         presetSel.value = "";
+        // Toggle: if save row already visible, dismiss it
+        const existing = container.querySelector(".filter-preset-save-row");
+        if (existing) { existing.remove(); return; }
+
+        const saveRow = document.createElement("div");
+        saveRow.className = "filter-preset-save-row";
+
+        const nameInput = document.createElement("input");
+        nameInput.type = "text";
+        nameInput.placeholder = "Preset name\u2026";
+        nameInput.maxLength = 40;
+
+        const saveBtn = document.createElement("button");
+        saveBtn.type = "button";
+        saveBtn.className = "mini-button";
+        saveBtn.textContent = "Save";
+
+        const cancelBtn = document.createElement("button");
+        cancelBtn.type = "button";
+        cancelBtn.className = "filter-clear-btn";
+        cancelBtn.textContent = "Cancel";
+
+        function removeSaveRow() { saveRow.remove(); }
+
+        saveBtn.addEventListener("click", () => {
+          const name = nameInput.value.trim();
+          if (!name) { nameInput.focus(); return; }
+          onSaveFilter(name, { ...state });
+          removeSaveRow();
+        });
+        cancelBtn.addEventListener("click", removeSaveRow);
+        nameInput.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") saveBtn.click();
+          if (e.key === "Escape") removeSaveRow();
+        });
+
+        saveRow.appendChild(nameInput);
+        saveRow.appendChild(saveBtn);
+        saveRow.appendChild(cancelBtn);
+        row1.after(saveRow);
+        nameInput.focus();
         return;
       }
       if (!presetSel.value) return;
@@ -510,7 +615,7 @@ export function renderProgressBar(container, ideas) {
 }
 
 // ── Card rendering ───────────────────────────────────────
-export function createCollapsedCard(idea, { editable = false, onClick }) {
+export function createCollapsedCard(idea, { editable = false, onClick, onVote = null }) {
   const card = document.createElement("article");
   card.className = "idea-card idea-card-collapsed";
   if (editable) { card.draggable = true; card.dataset.id = String(idea.id); }
@@ -545,6 +650,29 @@ export function createCollapsedCard(idea, { editable = false, onClick }) {
     row3.appendChild(hint);
   }
 
+  if (onVote) {
+    const voteBtn = document.createElement("button");
+    voteBtn.type = "button";
+    voteBtn.className = "vote-btn";
+    voteBtn.dataset.voted = idea.userHasVoted ? "true" : "false";
+    voteBtn.textContent = "▲ " + (idea.voteCount || 0);
+    voteBtn.title = idea.userHasVoted ? "Remove vote" : "Vote for this idea";
+    voteBtn.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      voteBtn.disabled = true;
+      const result = await onVote(idea.id);
+      if (result) {
+        idea.voteCount = result.voteCount;
+        idea.userHasVoted = result.userHasVoted;
+        voteBtn.textContent = "▲ " + result.voteCount;
+        voteBtn.dataset.voted = result.userHasVoted ? "true" : "false";
+        voteBtn.title = result.userHasVoted ? "Remove vote" : "Vote for this idea";
+      }
+      voteBtn.disabled = false;
+    });
+    row3.appendChild(voteBtn);
+  }
+
   card.appendChild(title);
   card.appendChild(summary);
   card.appendChild(row3);
@@ -559,7 +687,7 @@ export function createCollapsedCard(idea, { editable = false, onClick }) {
 }
 
 export function renderBoard(container, ideas, {
-  groupBy = "status", editable = false, onCardClick, onStatusChange = null,
+  groupBy = "status", editable = false, onCardClick, onStatusChange = null, onVote = null,
 }) {
   container.textContent = "";
   container.className = "board";
@@ -610,7 +738,7 @@ export function renderBoard(container, ideas, {
     heading.appendChild(count);
 
     items.forEach((idea) => {
-      const card = createCollapsedCard(idea, { editable, onClick: onCardClick });
+      const card = createCollapsedCard(idea, { editable, onClick: onCardClick, onVote });
       if (editable) {
         card.addEventListener("dragstart", () => { container._draggingId = idea.id; card.classList.add("dragging"); });
         card.addEventListener("dragend", () => { container._draggingId = null; card.classList.remove("dragging"); });
@@ -1348,6 +1476,287 @@ export function renderTimeline(container, ideas, {
   scroll.scrollLeft = Math.max(0, todayPx - viewportWidth * 0.25);
 }
 
+// ── Workflow ─────────────────────────────────────────────
+// Renders ideas mapped to project-delivery phases, mirroring the
+// "AI Work Flow Overview" reference. Tiles can sit above or below
+// a central phase ribbon; an editable notes box sits to the right
+// of each tile to capture how the tool fits into the larger process.
+export function renderWorkflow(container, ideas, {
+  editable = false, onCardClick, onUpdatePhases = null, onUpdateNotes = null,
+}) {
+  container.textContent = "";
+  container.className = "workflow-view";
+
+  if (ideas.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "board-empty-state";
+    const msg = document.createElement("p");
+    msg.textContent = "No ideas match your current filters.";
+    const hint = document.createElement("p");
+    hint.className = "board-empty-hint";
+    hint.textContent = "Try adjusting your filters or clearing them.";
+    empty.appendChild(msg); empty.appendChild(hint);
+    container.appendChild(empty);
+    return;
+  }
+
+  const scroll = document.createElement("div");
+  scroll.className = "workflow-scroll";
+
+  // Column definitions: an "unassigned" bucket followed by the six phases.
+  const cols = [
+    { key: "__unassigned__", label: "Unassigned", color: "#3a3a38" },
+    ...PHASE_ORDER.map((k) => ({ key: k, label: PHASE_LABELS[k], color: PHASE_COLORS[k] })),
+  ];
+
+  // Pre-bucket ideas per column so we can alternate above/below by index.
+  const buckets = {};
+  cols.forEach((c) => { buckets[c.key] = []; });
+  ideas.forEach((idea) => {
+    const phases = idea.processPhases || [];
+    if (!phases.length) buckets["__unassigned__"].push(idea);
+    else phases.forEach((p) => { if (buckets[p]) buckets[p].push(idea); });
+  });
+
+  cols.forEach((col) => {
+    const colEl = document.createElement("section");
+    colEl.className = "workflow-col";
+    colEl.dataset.phase = col.key;
+
+    const top = document.createElement("div");
+    top.className = "workflow-col-top";
+    const bottom = document.createElement("div");
+    bottom.className = "workflow-col-bottom";
+
+    const ribbon = document.createElement("div");
+    ribbon.className = "workflow-ribbon-segment";
+    ribbon.style.backgroundColor = col.color;
+    if (col.key === "__unassigned__") ribbon.classList.add("workflow-ribbon-unassigned");
+    const ribbonLabel = document.createElement("span");
+    ribbonLabel.textContent = col.label;
+    const ribbonCount = document.createElement("span");
+    ribbonCount.className = "workflow-ribbon-count";
+    ribbonCount.textContent = String(buckets[col.key].length);
+    ribbon.appendChild(ribbonLabel);
+    ribbon.appendChild(ribbonCount);
+
+    buckets[col.key].forEach((idea, i) => {
+      const tile = buildWorkflowTile(idea, col.key, {
+        editable, onCardClick, onUpdatePhases, onUpdateNotes,
+      });
+      // Alternate placement: even indices above the ribbon, odd indices below.
+      (i % 2 === 0 ? top : bottom).appendChild(tile);
+    });
+
+    if (editable && onUpdatePhases && col.key !== "__unassigned__") {
+      // Whole column is a drop target — drop adds this phase to the dragged idea.
+      const acceptDrag = (e) => {
+        if (!container._draggingId) return;
+        e.preventDefault();
+        colEl.classList.add("workflow-col-drop");
+      };
+      colEl.addEventListener("dragover", acceptDrag);
+      colEl.addEventListener("dragenter", acceptDrag);
+      colEl.addEventListener("dragleave", (e) => {
+        if (e.target === colEl) colEl.classList.remove("workflow-col-drop");
+      });
+      colEl.addEventListener("drop", (e) => {
+        e.preventDefault();
+        colEl.classList.remove("workflow-col-drop");
+        const id = container._draggingId;
+        if (!id) return;
+        const idea = ideas.find((x) => x.id === id);
+        if (!idea) return;
+        const current = idea.processPhases || [];
+        if (current.includes(col.key)) return;
+        onUpdatePhases(id, [...current, col.key]);
+      });
+    }
+
+    colEl.appendChild(top);
+    colEl.appendChild(ribbon);
+    colEl.appendChild(bottom);
+    scroll.appendChild(colEl);
+  });
+
+  container.appendChild(scroll);
+}
+
+function buildWorkflowTile(idea, columnKey, {
+  editable, onCardClick, onUpdatePhases, onUpdateNotes,
+}) {
+  const tile = document.createElement("div");
+  tile.className = "workflow-tile";
+  tile.dataset.ideaId = idea.id;
+
+  const card = document.createElement("div");
+  card.className = "workflow-tile-card";
+  card.style.borderLeftColor = STATUS_COLORS[idea.status] || "#6a6a68";
+
+  const titleRow = document.createElement("div");
+  titleRow.className = "workflow-tile-title-row";
+  const title = document.createElement("span");
+  title.className = "workflow-tile-title";
+  title.textContent = idea.title || "Untitled";
+  titleRow.appendChild(title);
+
+  // × removes this idea from the current phase (only inside a real phase column).
+  if (editable && onUpdatePhases && columnKey !== "__unassigned__") {
+    const removeBtn = document.createElement("button");
+    removeBtn.type = "button";
+    removeBtn.className = "workflow-tile-remove";
+    removeBtn.title = "Remove from this phase";
+    removeBtn.textContent = "\u00d7";
+    removeBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const next = (idea.processPhases || []).filter((p) => p !== columnKey);
+      onUpdatePhases(idea.id, next);
+    });
+    titleRow.appendChild(removeBtn);
+  }
+  card.appendChild(titleRow);
+
+  const meta = document.createElement("div");
+  meta.className = "workflow-tile-meta";
+  const statusPill = document.createElement("span");
+  statusPill.className = "workflow-tile-status";
+  statusPill.textContent = STATUS_LABELS[idea.status] || idea.status;
+  statusPill.style.color = STATUS_COLORS[idea.status] || "#6a6a68";
+  statusPill.style.borderColor = STATUS_COLORS[idea.status] || "#6a6a68";
+  meta.appendChild(statusPill);
+  if (idea.category) {
+    const cat = document.createElement("span");
+    cat.className = "workflow-tile-cat";
+    cat.textContent = idea.category;
+    meta.appendChild(cat);
+  }
+  card.appendChild(meta);
+
+  card.addEventListener("click", () => { if (onCardClick) onCardClick(idea); });
+
+  if (editable && onUpdatePhases) {
+    card.draggable = true;
+    card.addEventListener("dragstart", (e) => {
+      const root = tile.closest(".workflow-view");
+      if (root) root._draggingId = idea.id;
+      tile.classList.add("workflow-tile-dragging");
+      // Some browsers require setData for drag to fire.
+      try { e.dataTransfer.setData("text/plain", String(idea.id)); } catch {}
+    });
+    card.addEventListener("dragend", () => {
+      const root = tile.closest(".workflow-view");
+      if (root) root._draggingId = null;
+      tile.classList.remove("workflow-tile-dragging");
+    });
+  }
+
+  // Notes panel to the right of each tile.
+  const notes = document.createElement("div");
+  notes.className = "workflow-tile-notes";
+  if (editable && onUpdateNotes) {
+    const ta = document.createElement("textarea");
+    ta.className = "workflow-tile-notes-input";
+    ta.placeholder = "How does this fit into the larger process?";
+    ta.value = idea.processNotes || "";
+    ta.rows = 4;
+    let lastSaved = ta.value;
+    ta.addEventListener("blur", () => {
+      const v = ta.value.trim();
+      if (v === (lastSaved || "").trim()) return;
+      lastSaved = v;
+      onUpdateNotes(idea.id, v);
+    });
+    notes.appendChild(ta);
+  } else {
+    const p = document.createElement("p");
+    p.className = "workflow-tile-notes-text";
+    p.textContent = idea.processNotes || "—";
+    if (!idea.processNotes) p.classList.add("workflow-tile-notes-empty");
+    notes.appendChild(p);
+  }
+
+  tile.appendChild(card);
+  tile.appendChild(notes);
+  return tile;
+}
+
+// ── Progress view ─────────────────────────────────────────
+export function renderProgress(container, ideas, { onCardClick } = {}) {
+  container.textContent = "";
+  container.className = "progress-container";
+
+  const closed = ideas.filter((i) => i.status === "completed" || i.status === "abandoned");
+  const active = ideas.filter((i) => i.status !== "completed" && i.status !== "abandoned");
+  const atRisk = active.filter((i) => { const h = effectiveHealth(i); return h === "red" || h === "amber"; });
+  const onTrack = active.filter((i) => effectiveHealth(i) === "green");
+
+  const sections = [
+    { label: "Needs attention", list: atRisk, emptyMsg: "Nothing needs attention." },
+    { label: "On track", list: onTrack, emptyMsg: "No active ideas on track." },
+    { label: "Closed", list: closed, emptyMsg: "No closed ideas." },
+  ];
+
+  sections.forEach(({ label, list, emptyMsg }) => {
+    const sec = document.createElement("div");
+    sec.className = "progress-section";
+
+    const hdr = document.createElement("div");
+    hdr.className = "progress-section-header";
+    hdr.textContent = `${label} (${list.length})`;
+    sec.appendChild(hdr);
+
+    if (list.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "progress-empty";
+      empty.textContent = emptyMsg;
+      sec.appendChild(empty);
+    } else {
+      list.forEach((idea) => {
+        const row = document.createElement("div");
+        row.className = "progress-row";
+        if (onCardClick) row.style.cursor = "pointer";
+
+        const dot = document.createElement("span");
+        dot.className = "health-dot";
+        dot.dataset.health = effectiveHealth(idea);
+        row.appendChild(dot);
+
+        const info = document.createElement("div");
+        info.className = "progress-row-info";
+
+        const titleEl = document.createElement("span");
+        titleEl.className = "progress-row-title";
+        titleEl.textContent = idea.title || "Untitled";
+        info.appendChild(titleEl);
+
+        const meta = document.createElement("span");
+        meta.className = "progress-row-meta";
+        const parts = [STATUS_LABELS[idea.status] || idea.status];
+        if (idea.targetDate) parts.push("due " + formatDate(idea.targetDate));
+        meta.textContent = parts.join("  ·  ");
+        info.appendChild(meta);
+
+        row.appendChild(info);
+
+        const stage = STATUS_TO_STAGE[idea.status] || "pipeline";
+        const stageBar = document.createElement("div");
+        stageBar.className = "stage-bar";
+        STAGE_ORDER.forEach((s) => {
+          const seg = document.createElement("span");
+          seg.className = "stage-bar-segment" + (STAGE_ORDER.indexOf(stage) >= STAGE_ORDER.indexOf(s) ? " active" : "");
+          stageBar.appendChild(seg);
+        });
+        row.appendChild(stageBar);
+
+        if (onCardClick) row.addEventListener("click", () => onCardClick(idea));
+        sec.appendChild(row);
+      });
+    }
+
+    container.appendChild(sec);
+  });
+}
+
 // ── Lightbox ─────────────────────────────────────────────
 export function closeLightbox() {
   const el = document.querySelector(".lightbox-backdrop");
@@ -1390,8 +1799,7 @@ export function openLightbox(idea, {
 
   const whiteboardBtn = document.createElement("a");
   whiteboardBtn.href = `${API_BASE}/whiteboard/${idea.id}`;
-  whiteboardBtn.className = "mini-button";
-  whiteboardBtn.style.cssText = "border-color:#3a5a3a;color:#8ec08e;text-decoration:none";
+  whiteboardBtn.style.cssText = "position:absolute;top:16px;left:30px;display:inline-flex;align-items:center;gap:4px;padding:5px 11px;font-size:11px;font-family:var(--font-mono);font-weight:500;letter-spacing:.06em;text-transform:uppercase;border:1px solid #3a5a3a;border-radius:6px;color:#8ec08e;background:transparent;text-decoration:none;cursor:pointer;white-space:nowrap;z-index:1;";
   whiteboardBtn.textContent = "Open Whiteboard \u2197";
   panel.appendChild(whiteboardBtn);
 
@@ -1688,6 +2096,9 @@ export function openLightbox(idea, {
       entry.appendChild(noteMeta);
       entry.appendChild(content);
       if (editable) {
+        const controls = document.createElement("div");
+        controls.className = "lightbox-note-controls";
+
         const dateInput = document.createElement("input");
         dateInput.type = "date";
         dateInput.value = n.pinnedDate || "";
@@ -1699,18 +2110,23 @@ export function openLightbox(idea, {
             body: JSON.stringify({ pinnedDate: dateInput.value }),
           });
         });
-        entry.appendChild(dateInput);
+        controls.appendChild(dateInput);
+
+        const spacer = document.createElement("span");
+        spacer.style.flex = "1";
+        controls.appendChild(spacer);
 
         const delBtn = document.createElement("button");
         delBtn.type = "button";
-        delBtn.className = "mini-button";
-        delBtn.style.cssText = "border-color:#5a3030;color:#c05050;margin-left:auto";
+        delBtn.style.cssText = "display:inline-flex;align-items:center;width:auto;margin:0;padding:3px 9px;font-size:10px;font-family:var(--font-mono);letter-spacing:.05em;text-transform:uppercase;background:transparent;border:1px solid #5a3030;border-radius:4px;color:#c05050;cursor:pointer;";
         delBtn.textContent = "Delete";
         delBtn.addEventListener("click", async () => {
           const res = await fetch(API_BASE + "/api/notes/" + n.id, { method: "DELETE" });
           if (res.ok) entry.remove();
         });
-        entry.appendChild(delBtn);
+        controls.appendChild(delBtn);
+
+        entry.appendChild(controls);
       }
       noteList.appendChild(entry);
     });
@@ -1783,6 +2199,51 @@ export function openLightbox(idea, {
     panel.appendChild(sec);
   }
 
+  // Metrics & Visibility (admin only)
+  if (editable && onSave) {
+    const metricSec = document.createElement("div");
+    metricSec.className = "lightbox-section";
+    const metricH = document.createElement("h4"); metricH.textContent = "Metrics & Visibility";
+    metricSec.appendChild(metricH);
+
+    const metricGrid = document.createElement("div");
+    metricGrid.className = "lightbox-metric-grid";
+
+    function metricField(labelText, fieldKey, currentVal, hint) {
+      const lbl = document.createElement("label");
+      lbl.className = "lightbox-metric-label";
+      const span = document.createElement("span"); span.textContent = labelText;
+      lbl.appendChild(span);
+      const inp = document.createElement("input");
+      inp.type = "number"; inp.min = "0"; inp.step = "0.01";
+      inp.className = "lightbox-metric-input";
+      inp.value = currentVal != null ? currentVal : "";
+      inp.placeholder = hint || "";
+      inp.addEventListener("blur", () => {
+        const v = inp.value.trim() === "" ? null : parseFloat(inp.value);
+        if (inp.value.trim() !== "" && isNaN(v)) return;
+        onSave(idea.id, { [fieldKey]: v });
+      });
+      lbl.appendChild(inp);
+      return lbl;
+    }
+
+    metricGrid.appendChild(metricField("Est. Hours", "estimatedHours", idea.estimatedHours, "hours"));
+    metricGrid.appendChild(metricField("Hours Saved", "hoursSaved", idea.hoursSaved, "hours"));
+    metricGrid.appendChild(metricField("Money Saved ($)", "moneySaved", idea.moneySaved, "leave blank to auto-compute"));
+
+    const pinLabel = document.createElement("label");
+    pinLabel.className = "lightbox-metric-label lightbox-metric-pin";
+    const pinCb = document.createElement("input"); pinCb.type = "checkbox"; pinCb.checked = !!idea.isPinned;
+    pinCb.addEventListener("change", () => onSave(idea.id, { isPinned: pinCb.checked }));
+    const pinSpan = document.createElement("span"); pinSpan.textContent = "📌 Pin to Top 3";
+    pinLabel.appendChild(pinCb); pinLabel.appendChild(pinSpan);
+    metricGrid.appendChild(pinLabel);
+
+    metricSec.appendChild(metricGrid);
+    panel.appendChild(metricSec);
+  }
+
   // Edit form (admin only)
   if (editable && onSave) {
     const editSec = document.createElement("div");
@@ -1819,6 +2280,12 @@ export function openLightbox(idea, {
 
     field(gridFields, "Title", "title", "text", idea.title);
     field(gridFields, "Status", "status", "select", idea.status, STATUS_ORDER.map((s) => ({ value: s, label: STATUS_LABELS[s] })));
+    field(gridFields, "Health (RAG)", "health", "select", idea.health || "auto", [
+      { value: "auto", label: "Auto" },
+      { value: "green", label: "Green" },
+      { value: "amber", label: "Amber" },
+      { value: "red", label: "Red" },
+    ]);
     field(gridFields, "Priority", "priority", "select", idea.priority, ["Critical", "High", "Medium", "Low"]);
     field(gridFields, "Effort", "effort", "select", idea.effort, ["Low", "Medium", "High", "Unknown"]);
     field(gridFields, "Category", "category", "text", idea.category);
@@ -1831,10 +2298,39 @@ export function openLightbox(idea, {
     field(gridFields, "Tags (comma separated)", "tags", "text", (idea.tags || []).join(", "));
     form.appendChild(gridFields);
 
+    // Process phases — multi-select via checkboxes; lives in the Workflow view but editable everywhere.
+    const phaseLbl = document.createElement("label");
+    phaseLbl.className = "lightbox-phase-label";
+    phaseLbl.textContent = "Workflow Phases";
+    const phaseWrap = document.createElement("div");
+    phaseWrap.className = "lightbox-phase-checkboxes";
+    const currentPhases = new Set(idea.processPhases || []);
+    PHASE_ORDER.forEach((p) => {
+      const opt = document.createElement("label");
+      opt.className = "lightbox-phase-option";
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.name = "phase_" + p;
+      cb.value = p;
+      cb.checked = currentPhases.has(p);
+      opt.appendChild(cb);
+      const swatch = document.createElement("span");
+      swatch.className = "lightbox-phase-swatch";
+      swatch.style.backgroundColor = PHASE_COLORS[p];
+      opt.appendChild(swatch);
+      const txt = document.createElement("span");
+      txt.textContent = PHASE_LABELS[p];
+      opt.appendChild(txt);
+      phaseWrap.appendChild(opt);
+    });
+    phaseLbl.appendChild(phaseWrap);
+    form.appendChild(phaseLbl);
+
     // Full-width textareas below the grid
     field(form, "Summary", "summary", "textarea", idea.summary);
     field(form, "Details", "details", "textarea", idea.details);
     field(form, "Impact", "impact", "textarea", idea.impact);
+    field(form, "Workflow Notes (how it fits into the larger process)", "processNotes", "textarea", idea.processNotes);
 
     // Wire header save button to submit the form
     if (headerSaveBtn) {
@@ -1849,14 +2345,20 @@ export function openLightbox(idea, {
       e.preventDefault();
       saveStatus.textContent = "Saving...";
       const tags = form.elements.tags.value.split(",").map((t) => t.trim().toLowerCase()).filter(Boolean);
+      const processPhases = PHASE_ORDER.filter((p) => {
+        const el = form.elements["phase_" + p];
+        return el && el.checked;
+      });
       const payload = {
         title: form.elements.title.value, status: form.elements.status.value,
+        health: form.elements.health.value,
         priority: form.elements.priority.value, effort: form.elements.effort.value,
         category: form.elements.category.value, submitterName: form.elements.submitterName.value,
         submitterEmail: form.elements.submitterEmail.value, department: form.elements.department.value,
         assigneeEmail: form.elements.assigneeEmail.value, startDate: form.elements.startDate.value,
         targetDate: form.elements.targetDate.value, summary: form.elements.summary.value,
         details: form.elements.details.value, impact: form.elements.impact.value, tags,
+        processPhases, processNotes: form.elements.processNotes.value,
       };
       const ok = await onSave(idea.id, payload);
       if (ok) { saveStatus.textContent = "Saved."; setTimeout(closeLightbox, 400); }
@@ -1898,4 +2400,303 @@ export function openLightbox(idea, {
   document.addEventListener("keydown", onKey);
   backdrop._onKeydown = onKey;
   document.body.classList.add("lightbox-open");
+}
+
+// ── Executive Dashboard ───────────────────────────────────
+
+const PRIORITY_RANK_EXEC = { critical: 1, high: 2, medium: 3, low: 4 };
+const ACTIVE_POOL = new Set(["in_progress", "in_testing", "pending_approval", "planned"]);
+
+function _fmt_currency(val) {
+  return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(val);
+}
+
+function _exec_rank(idea) {
+  return [
+    idea.isPinned ? 0 : 1,
+    PRIORITY_RANK_EXEC[normalize(idea.priority)] || 9,
+    -(idea.voteCount || 0),
+  ];
+}
+
+function _compare_exec(a, b) {
+  const ra = _exec_rank(a), rb = _exec_rank(b);
+  for (let i = 0; i < ra.length; i++) { if (ra[i] !== rb[i]) return ra[i] - rb[i]; }
+  return 0;
+}
+
+function _kpi_card(value, label, color) {
+  const card = document.createElement("div");
+  card.className = "exec-kpi-card";
+  const num = document.createElement("span");
+  num.className = "exec-kpi-value";
+  if (color) num.style.color = color;
+  num.textContent = value;
+  const lbl = document.createElement("span");
+  lbl.className = "exec-kpi-label";
+  lbl.textContent = label;
+  card.appendChild(num);
+  card.appendChild(lbl);
+  return card;
+}
+
+function _section_header(text) {
+  const hdr = document.createElement("div");
+  hdr.className = "exec-section-header";
+  hdr.textContent = text;
+  return hdr;
+}
+
+export function renderExecutive(container, ideas, { onCardClick, onVote, hourlyRate = 150 } = {}) {
+  container.textContent = "";
+  container.className = "exec-container";
+
+  // ── KPI Row ──
+  const nonClosed = ideas.filter((i) => i.status !== "abandoned");
+  const active = ideas.filter((i) => ACTIVE_POOL.has(i.status));
+  const completed = ideas.filter((i) => i.status === "completed");
+  const kpiPool = [...active, ...completed];
+
+  let totalHours = 0, totalMoney = 0;
+  kpiPool.forEach((i) => {
+    totalHours += (i.hoursSaved || 0);
+    totalMoney += (i.moneySaved != null ? i.moneySaved : (i.estimatedHours || 0) * hourlyRate);
+  });
+
+  const kpiRow = document.createElement("div");
+  kpiRow.className = "exec-kpi-row";
+  kpiRow.appendChild(_kpi_card(nonClosed.length, "Total Ideas"));
+  kpiRow.appendChild(_kpi_card(active.length, "Active"));
+  kpiRow.appendChild(_kpi_card(completed.length, "Completed", "var(--green)"));
+  kpiRow.appendChild(_kpi_card(
+    totalHours > 0 ? totalHours.toLocaleString("en-US", { maximumFractionDigits: 0 }) + " hrs" : "—",
+    "Hours Saved",
+  ));
+  kpiRow.appendChild(_kpi_card(
+    totalMoney > 0 ? _fmt_currency(totalMoney) : "—",
+    "Est. Money Saved",
+  ));
+  container.appendChild(kpiRow);
+
+  // ── Top 3 ──
+  const top3Pool = ideas.filter((i) => ACTIVE_POOL.has(i.status));
+  const top3 = [...top3Pool].sort(_compare_exec).slice(0, 3);
+
+  const top3Sec = document.createElement("div");
+  top3Sec.className = "exec-section";
+  top3Sec.appendChild(_section_header("Top Ideas"));
+
+  const top3Grid = document.createElement("div");
+  top3Grid.className = "exec-top3-grid";
+
+  if (top3.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "exec-empty";
+    empty.textContent = "No active ideas yet.";
+    top3Grid.appendChild(empty);
+  } else {
+    top3.forEach((idea, idx) => {
+      const card = document.createElement("div");
+      card.className = "exec-idea-card";
+      if (idea.isPinned) card.classList.add("exec-idea-pinned");
+
+      const badge = document.createElement("div");
+      badge.className = "exec-rank-badge";
+      badge.textContent = "#" + (idx + 1);
+      if (idea.isPinned) {
+        const pin = document.createElement("span");
+        pin.className = "exec-pin-icon";
+        pin.textContent = "📌";
+        badge.appendChild(pin);
+      }
+      card.appendChild(badge);
+
+      const titleEl = document.createElement("h3");
+      titleEl.className = "exec-idea-title";
+      titleEl.textContent = idea.title || "Untitled";
+      if (onCardClick) {
+        titleEl.style.cursor = "pointer";
+        titleEl.addEventListener("click", () => onCardClick(idea));
+      }
+      card.appendChild(titleEl);
+
+      if (idea.summary) {
+        const sumEl = document.createElement("p");
+        sumEl.className = "exec-idea-summary";
+        sumEl.textContent = idea.summary;
+        card.appendChild(sumEl);
+      }
+
+      const meta = document.createElement("div");
+      meta.className = "exec-idea-meta";
+
+      const pri = document.createElement("span");
+      pri.className = "priority-pill";
+      pri.textContent = idea.priority || "Medium";
+      pri.dataset.priority = normalize(idea.priority || "medium");
+      meta.appendChild(pri);
+
+      const statusPill = document.createElement("span");
+      statusPill.className = "exec-status-pill";
+      statusPill.textContent = STATUS_LABELS[idea.status] || idea.status;
+      meta.appendChild(statusPill);
+
+      if (idea.assigneeEmail) {
+        const assignee = document.createElement("span");
+        assignee.className = "exec-assignee-chip";
+        assignee.textContent = idea.assigneeEmail.split("@")[0];
+        assignee.title = idea.assigneeEmail;
+        meta.appendChild(assignee);
+      }
+
+      const voteWrap = document.createElement("span");
+      voteWrap.className = "vote-btn" + (idea.userHasVoted ? " vote-btn-active" : "");
+      voteWrap.dataset.voted = idea.userHasVoted ? "true" : "false";
+      if (onVote) {
+        voteWrap.style.cursor = "pointer";
+        voteWrap.addEventListener("click", async () => {
+          const result = await onVote(idea.id);
+          if (result) {
+            idea.voteCount = result.voteCount;
+            idea.userHasVoted = result.userHasVoted;
+            voteWrap.textContent = "▲ " + result.voteCount;
+            voteWrap.dataset.voted = result.userHasVoted ? "true" : "false";
+            voteWrap.className = "vote-btn" + (result.userHasVoted ? " vote-btn-active" : "");
+          }
+        });
+      }
+      voteWrap.textContent = "▲ " + (idea.voteCount || 0);
+      meta.appendChild(voteWrap);
+
+      card.appendChild(meta);
+      top3Grid.appendChild(card);
+    });
+  }
+
+  top3Sec.appendChild(top3Grid);
+  container.appendChild(top3Sec);
+
+  // ── People ──
+  const peopleSec = document.createElement("div");
+  peopleSec.className = "exec-section";
+
+  const peopleHeader = document.createElement("div");
+  peopleHeader.className = "exec-section-header-row";
+  const peopleTitle = _section_header("People");
+  peopleHeader.appendChild(peopleTitle);
+
+  const tabBar = document.createElement("div");
+  tabBar.className = "exec-people-tabs";
+  const btnPerson = document.createElement("button");
+  btnPerson.type = "button"; btnPerson.className = "exec-people-tab exec-people-tab-active"; btnPerson.textContent = "By Person";
+  const btnIdea = document.createElement("button");
+  btnIdea.type = "button"; btnIdea.className = "exec-people-tab"; btnIdea.textContent = "By Idea";
+  tabBar.appendChild(btnPerson); tabBar.appendChild(btnIdea);
+  peopleHeader.appendChild(tabBar);
+  peopleSec.appendChild(peopleHeader);
+
+  // By Person view
+  const byPersonView = document.createElement("div");
+  byPersonView.className = "exec-people-view";
+  const grouped = {};
+  ideas.forEach((idea) => {
+    if (!ACTIVE_POOL.has(idea.status)) return;
+    const key = idea.assigneeEmail || "__unassigned__";
+    if (!grouped[key]) grouped[key] = [];
+    grouped[key].push(idea);
+  });
+  const sortedKeys = Object.keys(grouped).sort((a, b) => {
+    if (a === "__unassigned__") return 1;
+    if (b === "__unassigned__") return -1;
+    return a.localeCompare(b);
+  });
+  if (sortedKeys.length === 0) {
+    const empty = document.createElement("p"); empty.className = "exec-empty"; empty.textContent = "No assigned active ideas.";
+    byPersonView.appendChild(empty);
+  } else {
+    sortedKeys.forEach((key) => {
+      const group = document.createElement("div");
+      group.className = "exec-person-group";
+      const personHdr = document.createElement("div");
+      personHdr.className = "exec-person-name";
+      personHdr.textContent = key === "__unassigned__" ? "Unassigned" : key;
+      const count = document.createElement("span");
+      count.className = "exec-person-count";
+      count.textContent = grouped[key].length + " idea" + (grouped[key].length !== 1 ? "s" : "");
+      personHdr.appendChild(count);
+      group.appendChild(personHdr);
+      grouped[key].forEach((idea) => {
+        const row = document.createElement("div");
+        row.className = "exec-person-idea-row";
+        const dot = document.createElement("span");
+        dot.className = "health-dot";
+        dot.dataset.health = effectiveHealth(idea);
+        row.appendChild(dot);
+        const info = document.createElement("span");
+        info.className = "exec-person-idea-title";
+        info.textContent = idea.title || "Untitled";
+        if (onCardClick) { info.style.cursor = "pointer"; info.addEventListener("click", () => onCardClick(idea)); }
+        row.appendChild(info);
+        const statusTag = document.createElement("span");
+        statusTag.className = "exec-status-pill";
+        statusTag.textContent = STATUS_LABELS[idea.status] || idea.status;
+        row.appendChild(statusTag);
+        group.appendChild(row);
+      });
+      byPersonView.appendChild(group);
+    });
+  }
+  peopleSec.appendChild(byPersonView);
+
+  // By Idea view
+  const byIdeaView = document.createElement("div");
+  byIdeaView.className = "exec-people-view";
+  byIdeaView.style.display = "none";
+  const assignedIdeas = ideas.filter((i) => ACTIVE_POOL.has(i.status));
+  if (assignedIdeas.length === 0) {
+    const empty = document.createElement("p"); empty.className = "exec-empty"; empty.textContent = "No active ideas.";
+    byIdeaView.appendChild(empty);
+  } else {
+    assignedIdeas.forEach((idea) => {
+      const row = document.createElement("div");
+      row.className = "exec-by-idea-row";
+      const titleEl = document.createElement("span");
+      titleEl.className = "exec-by-idea-title";
+      titleEl.textContent = idea.title || "Untitled";
+      if (onCardClick) { titleEl.style.cursor = "pointer"; titleEl.addEventListener("click", () => onCardClick(idea)); }
+      row.appendChild(titleEl);
+      const assigneeEl = document.createElement("span");
+      assigneeEl.className = "exec-by-idea-assignee";
+      assigneeEl.textContent = idea.assigneeEmail ? idea.assigneeEmail.split("@")[0] : "—";
+      if (idea.assigneeEmail) assigneeEl.title = idea.assigneeEmail;
+      row.appendChild(assigneeEl);
+      const statusEl = document.createElement("span");
+      statusEl.className = "exec-status-pill";
+      statusEl.textContent = STATUS_LABELS[idea.status] || idea.status;
+      row.appendChild(statusEl);
+      const priEl = document.createElement("span");
+      priEl.className = "priority-pill";
+      priEl.textContent = idea.priority || "Medium";
+      priEl.dataset.priority = normalize(idea.priority || "medium");
+      row.appendChild(priEl);
+      byIdeaView.appendChild(row);
+    });
+  }
+  peopleSec.appendChild(byIdeaView);
+
+  // Tab switching
+  btnPerson.addEventListener("click", () => {
+    btnPerson.classList.add("exec-people-tab-active");
+    btnIdea.classList.remove("exec-people-tab-active");
+    byPersonView.style.display = "";
+    byIdeaView.style.display = "none";
+  });
+  btnIdea.addEventListener("click", () => {
+    btnIdea.classList.add("exec-people-tab-active");
+    btnPerson.classList.remove("exec-people-tab-active");
+    byPersonView.style.display = "none";
+    byIdeaView.style.display = "";
+  });
+
+  container.appendChild(peopleSec);
 }
